@@ -92,6 +92,16 @@ const es = {
   savedRule: 'Horario añadido. Guarda para aplicarlo.',
   actionLabel: 'Tipo de marca',
   modeLabel: 'Comportamiento',
+  updatesSection: 'Actualizaciones',
+  currentVersion: 'Versión instalada',
+  checkUpdates: 'Buscar actualizaciones',
+  upToDate: 'Tienes la última versión.',
+  updateAvailable: 'Nueva versión disponible',
+  installUpdate: 'Descargar e instalar',
+  downloading: 'Descargando...',
+  installPermission:
+    'Permite instalar aplicaciones desconocidas y vuelve a pulsar.',
+  checksum: 'La verificación de integridad (SHA-256) ha fallado.',
 };
 const catalogs = { es };
 const deviceLocale =

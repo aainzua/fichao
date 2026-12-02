@@ -82,11 +82,15 @@ android {
         applicationId "app.fichao"
         def demo = project.hasProperty("fichaoDemo")
         if (demo) applicationIdSuffix ".demo"
+        def updateRepo = project.findProperty("fichaoRepo") ?: System.getenv("FICHAO_REPO") ?: "aainzua/fichao"
+        def verName = project.findProperty("fichaoVersionName") ?: System.getenv("FICHAO_VERSION_NAME") ?: "1.0.0"
+        def verCode = (project.findProperty("fichaoVersionCode") ?: System.getenv("FICHAO_VERSION_CODE") ?: "1").toInteger()
         buildConfigField "boolean", "DEMO", demo.toString()
+        buildConfigField "String", "UPDATE_REPO", "\"${updateRepo}\""
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode verCode
+        versionName verName
     }
     signingConfigs {
         if (System.getenv("FICHAO_KEYSTORE")) {

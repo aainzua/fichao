@@ -1,5 +1,11 @@
 import React, { useState } from 'react';
-import { PermissionsAndroid, Platform, StyleSheet, View } from 'react-native';
+import {
+  NativeModules,
+  PermissionsAndroid,
+  Platform,
+  StyleSheet,
+  View,
+} from 'react-native';
 import {
   Button,
   Icon,
@@ -40,8 +46,41 @@ export default function Settings({
   const [at, setAt] = useState('08:00');
   const [mode, setMode] = useState('notify');
   const [action, setAction] = useState('in');
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState(null);
 
   const companyName = state.companies.find((c) => c.id === state.company)?.name;
+
+  async function checkUpdates() {
+    if (checkingUpdate || installingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const info = JSON.parse(await NativeModules.Attendance.checkUpdate());
+      setUpdateInfo(info);
+      if (!info.available) message('upToDate');
+    } catch (error) {
+      message(error.code || 'service');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }
+
+  async function installUpdate() {
+    if (!updateInfo?.assetUrl || installingUpdate) return;
+    setInstallingUpdate(true);
+    try {
+      const result = await NativeModules.Attendance.installUpdate(
+        updateInfo.assetUrl,
+        updateInfo.sha256 || '',
+      );
+      if (result === 'permission') message('installPermission');
+    } catch (error) {
+      message(error.code || 'service');
+    } finally {
+      setInstallingUpdate(false);
+    }
+  }
 
   function add() {
     if (
@@ -498,6 +537,99 @@ export default function Settings({
           </Button>
         </View>
       </Surface>
+
+      {/* Updates Card (GitHub Releases) */}
+      <Surface
+        elevation={0}
+        style={[
+          styles.sectionCard,
+          { backgroundColor: colors.surfaceContainerLow },
+        ]}
+      >
+        <View style={styles.accountRow}>
+          <View
+            style={[
+              styles.ruleIconBadge,
+              {
+                backgroundColor: updateInfo?.available
+                  ? colors.primaryContainer
+                  : colors.surfaceContainerHigh,
+              },
+            ]}
+          >
+            <Icon
+              source={
+                updateInfo?.available ? 'download-circle-outline' : 'update'
+              }
+              size={20}
+              color={
+                updateInfo?.available
+                  ? colors.onPrimaryContainer
+                  : colors.onSurfaceVariant
+              }
+            />
+          </View>
+          <View style={styles.flexText}>
+            <Text
+              variant="labelMedium"
+              style={{ color: colors.onSurfaceVariant }}
+            >
+              {t('updatesSection')}
+            </Text>
+            <Text
+              variant="titleSmall"
+              style={{ color: colors.onSurface, fontWeight: '700' }}
+            >
+              Fichao v{state.version || '1.0.0'}
+            </Text>
+          </View>
+          <Button
+            mode="contained-tonal"
+            compact
+            loading={checkingUpdate}
+            disabled={checkingUpdate || installingUpdate}
+            onPress={checkUpdates}
+            style={styles.accountBtn}
+          >
+            {t('checkUpdates')}
+          </Button>
+        </View>
+
+        {updateInfo?.available && (
+          <View
+            style={[
+              styles.updateBanner,
+              { backgroundColor: colors.primaryContainer },
+            ]}
+          >
+            <Text
+              variant="titleSmall"
+              style={{ color: colors.onPrimaryContainer, fontWeight: '700' }}
+            >
+              {t('updateAvailable')} · v{updateInfo.latest}
+            </Text>
+            {!!updateInfo.notes && (
+              <Text
+                variant="bodySmall"
+                numberOfLines={4}
+                style={{ color: colors.onPrimaryContainer, opacity: 0.9 }}
+              >
+                {updateInfo.notes}
+              </Text>
+            )}
+            <Button
+              mode="contained"
+              icon="download"
+              loading={installingUpdate}
+              disabled={installingUpdate}
+              onPress={installUpdate}
+              style={styles.tonalButton}
+            >
+              {installingUpdate ? t('downloading') : t('installUpdate')}
+            </Button>
+          </View>
+        )}
+      </Surface>
     </>
   );
 }
@@ -609,5 +741,10 @@ const styles = StyleSheet.create({
   },
   accountBtn: {
     borderRadius: 14,
+  },
+  updateBanner: {
+    borderRadius: 18,
+    padding: 14,
+    gap: 10,
   },
 });

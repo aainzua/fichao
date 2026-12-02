@@ -47,6 +47,40 @@ class ClockModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     override fun getName() = "Attendance"
 
     @ReactMethod
+    fun checkUpdate(promise: Promise) {
+        Thread {
+            try {
+                promise.resolve(Updater.check().toString())
+            } catch (ex: Exception) {
+                val code =
+                    when (ex) {
+                        is Problem -> ex.code
+                        is java.io.IOException -> "network"
+                        else -> "service"
+                    }
+                promise.reject(code, code)
+            }
+        }.start()
+    }
+
+    @ReactMethod
+    fun installUpdate(url: String, sha256: String, promise: Promise) {
+        Thread {
+            try {
+                promise.resolve(Updater.install(ctx, url, sha256))
+            } catch (ex: Exception) {
+                val code =
+                    when (ex) {
+                        is Problem -> ex.code
+                        is java.io.IOException -> "network"
+                        else -> "service"
+                    }
+                promise.reject(code, code)
+            }
+        }.start()
+    }
+
+    @ReactMethod
     fun run(command: String, payload: String, promise: Promise) {
         val requestedAt = java.time.Instant.now()
         worker.execute {

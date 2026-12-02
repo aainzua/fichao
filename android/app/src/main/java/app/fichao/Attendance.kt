@@ -58,6 +58,7 @@ class Attendance(val context: Context) {
             .put("zone", zone.id)
             .put("exact", Alarms.exact(context))
             .put("today", now.toLocalDate().toString())
+            .put("version", BuildConfig.VERSION_NAME)
 
     fun login(input: JSONObject) {
         val a =

@@ -31,6 +31,17 @@ El APK se genera en `android/app/build/outputs/apk/release/app-release.apk`. Par
 
 La compilación de prueba usa la firma de desarrollo local. Para firmar una distribución con identidad propia, configura `FICHAO_KEYSTORE`, `FICHAO_STORE_PASSWORD`, `FICHAO_KEY_ALIAS` y `FICHAO_KEY_PASSWORD` en el entorno de compilación.
 
+## Actualizaciones con GitHub Releases
+
+Desde **Ajustes → Actualizaciones**, la app comprueba bajo demanda la última release publicada en GitHub (`FICHAO_REPO`, por defecto `aainzua/fichao`), verifica el `SHA256SUMS.txt` si está presente y abre el instalador nativo de Android.
+
+El workflow `.github/workflows/release.yml` compila y publica automáticamente `Fichao.apk`, `Fichao-demo.apk` y `SHA256SUMS.txt` al subir un tag `v*.*.*` (por ejemplo, `git tag v1.0.0 && git push origin v1.0.0`). Para que Android permita actualizar sin desinstalar, guarda tu keystore en los secretos del repositorio:
+
+- `FICHAO_KEYSTORE_BASE64`: contenido del archivo `.keystore` codificado en Base64.
+- `FICHAO_STORE_PASSWORD`, `FICHAO_KEY_ALIAS` y `FICHAO_KEY_PASSWORD`.
+
+En un fork, el workflow apunta automáticamente al repositorio del fork (`github.repository`). También es compatible directamente con **Obtainium**.
+
 ## Cambiar el backend en un fork
 
 Implementa la interfaz `Backend` de `android/app/src/main/java/app/fichao/Backend.kt` y selecciona la implementación en `backendFor(context)`. El puente de React Native, la cola y la alarma usan ese mismo adaptador. `DemoBackend.kt` es un ejemplo funcional que puedes usar para comprobar cambios con datos ficticios.
