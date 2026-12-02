@@ -125,6 +125,14 @@ class ClockModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
                         e.data.remove("missed")
                         e.save()
                     }
+                    "theme" -> {
+                        val value = args.getString("value")
+                        require(value in listOf("system", "light", "dark", "oled"))
+                        ctx.getSharedPreferences("fichao_ui", android.content.Context.MODE_PRIVATE)
+                            .edit()
+                            .putString("theme", value)
+                            .apply()
+                    }
                     "state" -> Unit
                     else -> throw Problem("invalid")
                 }

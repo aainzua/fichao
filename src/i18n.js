@@ -102,6 +102,11 @@ const es = {
   installPermission:
     'Permite instalar aplicaciones desconocidas y vuelve a pulsar.',
   checksum: 'La verificación de integridad (SHA-256) ha fallado.',
+  appearance: 'Apariencia',
+  themeSystem: 'Auto',
+  themeLight: 'Claro',
+  themeDark: 'Oscuro',
+  themeOled: 'OLED',
 };
 const catalogs = { es };
 const deviceLocale =

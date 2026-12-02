@@ -60,6 +60,12 @@ class Attendance(val context: Context) {
             .put("today", now.toLocalDate().toString())
             .put("version", BuildConfig.VERSION_NAME)
             .put("hasKey", BuildConfig.API_KEY.isNotEmpty() || BuildConfig.DEMO)
+            .put(
+                "theme",
+                context
+                    .getSharedPreferences("fichao_ui", Context.MODE_PRIVATE)
+                    .getString("theme", "system"),
+            )
 
     fun login(input: JSONObject) {
         val key =

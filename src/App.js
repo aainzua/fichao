@@ -36,7 +36,7 @@ import {
   localStamp,
   t,
 } from './i18n';
-import { darkTheme, lightTheme } from './theme';
+import { darkTheme, lightTheme, oledTheme } from './theme';
 
 const bridge = async (command, args = {}) =>
   JSON.parse(await NativeModules.Attendance.run(command, JSON.stringify(args)));
@@ -527,7 +527,7 @@ function Home({ state, run, busy, review }) {
   );
 }
 
-function Workspace() {
+function Workspace({ themeMode, onThemeChange }) {
   const { colors, dark } = useTheme();
   const [state, setState] = useState(null);
   const [tab, setTab] = useState('home');
@@ -537,46 +537,57 @@ function Workspace() {
   const lock = useRef(false);
   const reviewDay = useRef(null);
 
-  const run = useCallback(async (command, args = {}) => {
-    if (lock.current) return false;
-    lock.current = true;
-    setBusy(true);
-    try {
-      const s = await bridge(command, args);
+  const applyState = useCallback(
+    (s) => {
       setState(s);
-      if (command === 'login' || command === 'select') {
-        choose(false);
-        setTab('home');
-        if (s.company) setState(await bridge('refresh'));
-      }
-      return true;
-    } catch (error) {
-      message(error.code || 'service');
+      if (s?.theme) onThemeChange(s.theme);
+    },
+    [onThemeChange],
+  );
+
+  const run = useCallback(
+    async (command, args = {}) => {
+      if (lock.current) return false;
+      lock.current = true;
+      setBusy(true);
       try {
-        setState(await bridge('state'));
-      } catch {}
-      return false;
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
-  }, []);
+        const s = await bridge(command, args);
+        applyState(s);
+        if (command === 'login' || command === 'select') {
+          choose(false);
+          setTab('home');
+          if (s.company) applyState(await bridge('refresh'));
+        }
+        return true;
+      } catch (error) {
+        message(error.code || 'service');
+        try {
+          applyState(await bridge('state'));
+        } catch {}
+        return false;
+      } finally {
+        lock.current = false;
+        setBusy(false);
+      }
+    },
+    [applyState],
+  );
 
   useEffect(() => {
     async function resume() {
       if (lock.current) return;
       try {
         const s = await bridge('resume');
-        setState(s);
+        applyState(s);
         if (
           s.company &&
           !s.expired &&
           Date.now() - (s.data.updated || 0) > 60000
         )
-          setState(await bridge('refresh'));
+          applyState(await bridge('refresh'));
       } catch (error) {
         message(error.code || 'service');
-        if (error.code === 'auth') setState(await bridge('state'));
+        if (error.code === 'auth') applyState(await bridge('state'));
       }
     }
     resume();
@@ -588,7 +599,7 @@ function Workspace() {
       sub.remove();
       events.remove();
     };
-  }, [run]);
+  }, [run, applyState]);
 
   const signed = state?.company && !state.expired && !choosing;
   const companyName = state?.companies?.find(
@@ -767,6 +778,11 @@ function Workspace() {
             run={run}
             busy={busy}
             message={message}
+            themeMode={themeMode}
+            setThemeMode={(value) => {
+              onThemeChange(value);
+              run('theme', { value });
+            }}
             selectCompany={() => choose(true)}
             logout={logout}
           />
@@ -855,11 +871,23 @@ function Workspace() {
 }
 
 export default function App() {
-  const dark = useColorScheme() === 'dark';
+  const systemDark = useColorScheme() === 'dark';
+  const [themeMode, setThemeMode] = useState('system');
+  const activeTheme =
+    themeMode === 'oled'
+      ? oledTheme
+      : themeMode === 'dark'
+        ? darkTheme
+        : themeMode === 'light'
+          ? lightTheme
+          : systemDark
+            ? darkTheme
+            : lightTheme;
+
   return (
     <SafeAreaProvider>
-      <PaperProvider theme={dark ? darkTheme : lightTheme}>
-        <Workspace />
+      <PaperProvider theme={activeTheme}>
+        <Workspace themeMode={themeMode} onThemeChange={setThemeMode} />
       </PaperProvider>
     </SafeAreaProvider>
   );

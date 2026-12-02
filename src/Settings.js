@@ -31,6 +31,8 @@ export default function Settings({
   run,
   busy,
   message,
+  themeMode,
+  setThemeMode,
   selectCompany,
   logout,
 }) {
@@ -433,6 +435,33 @@ export default function Settings({
         >
           {t('add')}
         </Button>
+      </Surface>
+
+      {/* Appearance Card */}
+      <Surface
+        elevation={0}
+        style={[
+          styles.sectionCard,
+          { backgroundColor: colors.surfaceContainerLow },
+        ]}
+      >
+        <Text
+          variant="titleSmall"
+          style={{ color: colors.primary, fontWeight: '700' }}
+        >
+          {t('appearance')}
+        </Text>
+        <SegmentedButtons
+          value={themeMode || 'system'}
+          onValueChange={setThemeMode}
+          density="small"
+          buttons={[
+            { value: 'system', label: t('themeSystem') },
+            { value: 'light', label: t('themeLight') },
+            { value: 'dark', label: t('themeDark') },
+            { value: 'oled', label: t('themeOled') },
+          ]}
+        />
       </Surface>
 
       {/* Preferences Card */}
