@@ -59,10 +59,15 @@ class Attendance(val context: Context) {
             .put("exact", Alarms.exact(context))
             .put("today", now.toLocalDate().toString())
             .put("version", BuildConfig.VERSION_NAME)
+            .put("hasKey", BuildConfig.API_KEY.isNotEmpty() || BuildConfig.DEMO)
 
     fun login(input: JSONObject) {
-        val a =
-            Account(input.getString("nif").trim(), input.getString("pin"), input.getString("key"))
+        val key =
+            input.optString("key").trim().ifEmpty {
+                BuildConfig.API_KEY.ifEmpty { if (BuildConfig.DEMO) "demo" else "" }
+            }
+        require(key.isNotEmpty())
+        val a = Account(input.getString("nif").trim(), input.getString("pin"), key)
         val companies = backend.employers(a)
         val current = if (session.optString("nif") == a.nif) company else ""
         val chosen = companies.firstOrNull { it.id == current } ?: companies.singleOrNull()

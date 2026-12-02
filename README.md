@@ -37,6 +37,7 @@ Desde **Ajustes → Actualizaciones**, la app comprueba bajo demanda la última 
 
 El workflow `.github/workflows/release.yml` compila y publica automáticamente `Fichao.apk`, `Fichao-demo.apk` y `SHA256SUMS.txt` al subir un tag `v*.*.*` (por ejemplo, `git tag v1.0.0 && git push origin v1.0.0`). Para que Android permita actualizar sin desinstalar, guarda tu keystore en los secretos del repositorio:
 
+- `FICHAO_API_KEY`: clave de integración del backend (si se define en compilación, el login solo pide NIF y PIN).
 - `FICHAO_KEYSTORE_BASE64`: contenido del archivo `.keystore` codificado en Base64.
 - `FICHAO_STORE_PASSWORD`, `FICHAO_KEY_ALIAS` y `FICHAO_KEY_PASSWORD`.
 

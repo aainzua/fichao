@@ -47,7 +47,7 @@ const tabs = [
   ['settings', 'tune-variant', 'tune-variant'],
 ];
 
-function Login({ run, busy }) {
+function Login({ run, busy, hasKey }) {
   const { colors } = useTheme();
   const [nif, setNif] = useState('');
   const [pin, setPin] = useState('');
@@ -105,20 +105,22 @@ function Login({ run, busy }) {
           left={<TextInput.Icon icon="lock-outline" />}
           outlineStyle={styles.inputOutline}
         />
-        <TextInput
-          mode="outlined"
-          autoCapitalize="none"
-          secureTextEntry
-          label={t('key')}
-          value={key}
-          onChangeText={setKey}
-          left={<TextInput.Icon icon="key-variant" />}
-          outlineStyle={styles.inputOutline}
-        />
+        {!hasKey && (
+          <TextInput
+            mode="outlined"
+            autoCapitalize="none"
+            secureTextEntry
+            label={t('key')}
+            value={key}
+            onChangeText={setKey}
+            left={<TextInput.Icon icon="key-variant" />}
+            outlineStyle={styles.inputOutline}
+          />
+        )}
         <Button
           mode="contained"
           loading={busy}
-          disabled={busy || !nif || !pin || !key}
+          disabled={busy || !nif || !pin || (!hasKey && !key)}
           onPress={() => run('login', { nif, pin, key })}
           contentStyle={styles.ctaContent}
           style={styles.ctaButton}
@@ -685,7 +687,7 @@ function Workspace() {
             </Text>
           </View>
         ) : state.expired || !state.companies.length ? (
-          <Login run={run} busy={busy} />
+          <Login run={run} busy={busy} hasKey={!!state.hasKey} />
         ) : !signed ? (
           <View style={styles.companyList}>
             <Text

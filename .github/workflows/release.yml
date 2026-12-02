@@ -73,6 +73,7 @@ jobs:
         working-directory: android
         env:
           FICHAO_REPO: ${{ github.repository }}
+          FICHAO_API_KEY: ${{ secrets.FICHAO_API_KEY }}
           FICHAO_VERSION_NAME: ${{ steps.ver.outputs.name }}
           FICHAO_VERSION_CODE: ${{ steps.ver.outputs.code }}
           FICHAO_STORE_PASSWORD: ${{ secrets.FICHAO_STORE_PASSWORD }}
