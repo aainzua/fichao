@@ -60,13 +60,14 @@ jobs:
           echo "code=${CODE}" >> "$GITHUB_OUTPUT"
 
       - name: Decode signing keystore (if configured)
-        if: ${{ secrets.FICHAO_KEYSTORE_BASE64 != '' }}
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.FICHAO_KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/fichao-release.keystore"
-          echo "FICHAO_KEYSTORE=$RUNNER_TEMP/fichao-release.keystore" >> "$GITHUB_ENV"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/fichao-release.keystore"
+            echo "FICHAO_KEYSTORE=$RUNNER_TEMP/fichao-release.keystore" >> "$GITHUB_ENV"
+          fi
 
       - name: Build production APK (TiqApp)
         working-directory: android
