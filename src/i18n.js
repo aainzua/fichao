@@ -1,0 +1,136 @@
+const es = {
+  title: 'Fichao',
+  home: 'Jornada',
+  calendar: 'Calendario',
+  settings: 'Ajustes',
+  login: 'Acceder',
+  welcome: 'Tu jornada laboral',
+  loginSubtitle: 'Control horario rápido, ligero y privado',
+  nif: 'NIF',
+  pin: 'PIN',
+  key: 'Clave de integración',
+  choose: 'Elige tu empresa',
+  in: 'Entrada',
+  out: 'Salida',
+  clockIn: 'Fichar entrada',
+  clockOut: 'Fichar salida',
+  working: 'Jornada abierta',
+  resting: 'Fuera de jornada',
+  last: 'Último fichaje',
+  since: 'Desde las',
+  todayTotal: 'Hoy registrado',
+  todayPunches: 'Movimientos de hoy',
+  empty: 'Sin fichajes este día',
+  unknown: 'Sin datos disponibles',
+  pending: 'Pendiente de envío',
+  send: 'Enviar',
+  remove: 'Descartar',
+  cancel: 'Cancelar',
+  discardAsk: '¿Descartar este intento pendiente?',
+  sync: 'Actualizar',
+  updated: 'Actualizado',
+  next: 'Próximo evento',
+  window: 'Ventana',
+  skip: 'Omitir',
+  missed: 'Fichaje pendiente de revisión',
+  edit: 'Solicitar corrección',
+  proposed: 'Cambio enviado',
+  date: 'Fecha (AAAA-MM-DD)',
+  time: 'Hora (HH:mm)',
+  save: 'Guardar cambios',
+  prev: 'Mes anterior',
+  following: 'Mes siguiente',
+  hours: 'Tiempo registrado',
+  incomplete: 'Tramo incompleto',
+  rules: 'Automatización',
+  enabled: 'Programación activa',
+  scheduleOff: 'Programación en pausa',
+  zone: 'Zona horaria',
+  pause: 'Reanudar el día (AAAA-MM-DD)',
+  at: 'Hora',
+  weekday: 'Semanal',
+  exception: 'Excepción',
+  notify: 'Avisar',
+  auto: 'Autofichar',
+  off: 'Sin acción',
+  add: 'Añadir horario',
+  delete: 'Quitar',
+  replace: 'Las excepciones sustituyen a las reglas semanales de esa fecha.',
+  signout: 'Cerrar sesión',
+  change: 'Cambiar empresa',
+  permission: 'Permitir alarmas exactas',
+  noticePermission: 'Activa las notificaciones para recibir avisos.',
+  auth: 'Comprueba tus credenciales de acceso.',
+  network: 'Sin conexión. Revisa los intentos pendientes antes de enviarlos.',
+  service: 'El servicio no pudo completar la operación.',
+  rejected: 'El servicio ha rechazado el envío.',
+  invalid: 'Revisa las fechas, horas y zona horaria.',
+  conflict:
+    'El intento coincide o entra en conflicto con otro fichaje. Revisa el registro.',
+  format: 'El servicio ha devuelto un fichaje que no se puede interpretar.',
+  saved: 'Cambios guardados',
+  done: 'Hecho',
+  settingsHelp: 'Avisos o autofichaje aleatorio (±2,5 min) en segundo plano.',
+  noRules: 'Aún no hay horarios programados.',
+  activeRules: 'Horarios configurados',
+  configSection: 'Preferencias',
+  accountSection: 'Cuenta',
+  today: 'Hoy',
+  dayWorked: 'día',
+  daysWorked: 'días',
+  select: 'Seleccionar',
+  zoneHelp: 'Ejemplo: Europe/Madrid',
+  confirmed: 'Confirmado',
+  review: 'Revisar',
+  logoutAsk: '¿Cerrar esta sesión y detener su programación?',
+  queued: 'Intentos pendientes',
+  company: 'Empresa',
+  workday: 'Horario semanal',
+  pattern: 'Repetición',
+  month: 'Mes',
+  loading: 'Cargando',
+  savedRule: 'Horario añadido. Guarda para aplicarlo.',
+  actionLabel: 'Tipo de marca',
+  modeLabel: 'Comportamiento',
+};
+const catalogs = { es };
+const deviceLocale =
+  new Intl.DateTimeFormat().resolvedOptions().locale || 'es-ES';
+const language = deviceLocale.split('-')[0];
+const catalog = catalogs[language] || es;
+export const locale = catalogs[language] ? deviceLocale : 'es-ES';
+export const t = (key) => catalog[key] ?? es[key] ?? key;
+
+export function capitalize(text) {
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+}
+
+export function dateLabel(iso, options = { day: 'numeric', month: 'long' }) {
+  return new Intl.DateTimeFormat(locale, {
+    ...options,
+    timeZone: 'UTC',
+  }).format(new Date(iso.slice(0, 10) + 'T12:00:00Z'));
+}
+
+export function localStamp(time) {
+  return (
+    dateLabel(time, { day: '2-digit', month: '2-digit', year: 'numeric' }) +
+    ' · ' +
+    time.slice(11, 16)
+  );
+}
+
+export function formatDuration(totalMinutes) {
+  const safe = Math.max(0, Math.floor(totalMinutes || 0));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return `${h} h ${String(m).padStart(2, '0')} min`;
+}
+
+export const weekdays = Array.from({ length: 7 }, (_, i) =>
+  dateLabel('2024-01-' + String(i + 1).padStart(2, '0'), {
+    weekday: 'short',
+  }).replace(/\.$/, ''),
+);
+
+export const weekdayInitials = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];

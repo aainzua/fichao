@@ -1,0 +1,11 @@
+<resources>
+<string name="app_name">Fichao</string>
+<string name="channel">Fichajes</string>
+<string name="entry">Entrada</string>
+<string name="exit_work">Salida</string>
+<string name="clock_now">Fichar ahora</string>
+<string name="review_status">Consulta el estado de tu fichaje.</string>
+<string name="reminder">%1$s prevista. Puedes fichar ahora.</string>
+<string name="confirmed">%1$s confirmada a las %2$s.</string>
+<string name="missed">%1$s de las %2$s pendiente de revisión.</string>
+</resources>

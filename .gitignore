@@ -1,0 +1,9 @@
+node_modules/
+android/.gradle/
+android/local.properties
+**/build/
+**/.cxx/
+/dist/*.apk
+*.log
+
+
