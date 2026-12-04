@@ -545,6 +545,18 @@ function Workspace({ themeMode, onThemeChange }) {
     [onThemeChange],
   );
 
+  // The native worker applies settings patches in order, including a field
+  // finishing editing while the user changes another setting.
+  async function configure(patch) {
+    try {
+      applyState(await bridge('configure', { ...patch, company: state.company }));
+      return true;
+    } catch (error) {
+      message(error.code || 'service');
+      return false;
+    }
+  }
+
   const run = useCallback(
     async (command, args = {}) => {
       if (lock.current) return false;
@@ -774,6 +786,7 @@ function Workspace({ themeMode, onThemeChange }) {
           />
         ) : (
           <Settings
+            configure={configure}
             state={state}
             run={run}
             busy={busy}

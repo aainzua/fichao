@@ -59,6 +59,8 @@ object Alarms {
             schedule(e, it)
             return
         }
+        val notifyEnabled = e.modeEnabled("notify")
+        val autoEnabled = e.modeEnabled("auto")
         val rules = e.data.rows("rules")
         val today = e.now.toLocalDate()
         val start =
@@ -87,7 +89,9 @@ object Alarms {
                     }
                 }
             for (rule in applicable.sortedBy { it.getString("at") }) {
-                if (rule.getString("mode") == "off") continue
+                val mode = rule.getString("mode")
+                if (mode == "off" || (mode == "auto" && !autoEnabled) ||
+                    (mode == "notify" && !notifyEnabled)) continue
                 val local = date.atTime(LocalTime.parse(rule.getString("at")))
                 val nominal = local.atZone(e.zone).toInstant().toEpochMilli()
                 val id = "$local/" + rule.getString("action")

@@ -142,7 +142,7 @@ class ClockModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
                     when (ex) {
                         is Problem -> ex.code
                         is java.io.IOException -> "network"
-                        is IllegalArgumentException -> "invalid"
+                        is IllegalArgumentException, is java.time.DateTimeException -> "invalid"
                         else -> "service"
                     }
                 if (code == "auth" && command != "login")

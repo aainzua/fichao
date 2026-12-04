@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   NativeModules,
   PermissionsAndroid,
@@ -18,17 +18,68 @@ import {
   TouchableRipple,
   useTheme,
 } from 'react-native-paper';
-import {
-  capitalize,
-  dateLabel,
-  t,
-  weekdayInitials,
-  weekdays,
-} from './i18n';
+import { capitalize, dateLabel, t, weekdayInitials, weekdays } from './i18n';
+
+import { buildSchedule } from './schedules';
+
+function Preference({ label, initial, icon, onSave, ...props }) {
+  const [value, setValue] = useState(initial);
+  const [failed, setFailed] = useState(false);
+  const dirty = useRef(false);
+  const latest = useRef(initial);
+  const save = useRef(onSave);
+  save.current = onSave;
+  useEffect(() => {
+    if (!dirty.current) {
+      latest.current = initial;
+      setValue(initial);
+    }
+  }, [initial]);
+
+  async function commit() {
+    if (!dirty.current) return;
+    dirty.current = false;
+    const submitted = latest.current;
+    const saved = await save.current(submitted.trim());
+    if (submitted !== latest.current) return;
+    setFailed(!saved);
+    dirty.current = !saved;
+    if (saved) setValue(submitted.trim());
+  }
+
+  useEffect(
+    () => () => {
+      if (dirty.current) commit();
+    },
+    [],
+  );
+  return (
+    <View>
+      <TextInput
+        {...props}
+        mode="outlined"
+        label={label}
+        value={value}
+        error={failed}
+        left={<TextInput.Icon icon={icon} />}
+        outlineStyle={styles.inputOutline}
+        onChangeText={(text) => {
+          dirty.current = true;
+          latest.current = text;
+          setValue(text);
+          setFailed(false);
+        }}
+        onEndEditing={commit}
+      />
+      {failed && <Button onPress={commit}>{t('retry')}</Button>}
+    </View>
+  );
+}
 
 export default function Settings({
   state,
   run,
+  configure,
   busy,
   message,
   themeMode,
@@ -38,16 +89,30 @@ export default function Settings({
 }) {
   const { colors } = useTheme();
   const { data } = state;
-  const [enabled, setEnabled] = useState(!!data.enabled);
-  const [zone, setZone] = useState(state.zone);
-  const [pause, setPause] = useState(data.pause || '');
-  const [rules, setRules] = useState(data.rules || []);
-  const [day, setDay] = useState(1);
-  const [type, setType] = useState('weekday');
+  const rules = data.rules || [];
+  const [days, setDays] = useState([1, 2, 3, 4, 5]);
+  const [pattern, setType] = useState('weekday');
   const [date, setDate] = useState(state.today);
-  const [at, setAt] = useState('08:00');
+  const [entry, setEntry] = useState('');
+  const [exit, setExit] = useState('');
   const [mode, setMode] = useState('notify');
-  const [action, setAction] = useState('in');
+  const type = mode === 'off' ? 'exception' : pattern;
+  const [expanded, setExpanded] = useState(false);
+  const saving = useRef(false);
+  const [pending, setPending] = useState(false);
+  const modeActive = (value) =>
+    !!data.enabled &&
+    (data[value + 'Enabled'] ?? rules.some((rule) => rule.mode === value));
+  const active = modeActive(mode);
+  const visibleRules = rules
+    .filter((rule) => rule.mode === mode)
+    .sort(
+      (a, b) =>
+        (a.day || 8) - (b.day || 8) ||
+        (a.date || '').localeCompare(b.date || '') ||
+        a.at.localeCompare(b.at) ||
+        a.action.localeCompare(b.action),
+    );
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState(null);
@@ -84,36 +149,59 @@ export default function Settings({
     }
   }
 
-  function add() {
-    if (
-      !/^([01]\d|2[0-3]):[0-5]\d$/.test(at) ||
-      (type === 'exception' && !/^\d{4}-\d{2}-\d{2}$/.test(date))
-    ) {
-      message('invalid');
-      return;
+  async function persist(patch, enableMode) {
+    if (saving.current) return;
+    saving.current = true;
+    setPending(true);
+    try {
+      if (enableMode && Platform.Version >= 33) {
+        const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+        if (
+          !(await PermissionsAndroid.check(permission)) &&
+          (await PermissionsAndroid.request(permission)) !== 'granted'
+        ) {
+          message('noticePermission');
+          // Keep the new schedule available for activation later.
+          if (!patch.rules) return;
+          patch[mode + 'Enabled'] = false;
+        }
+      }
+      if (await configure(patch)) {
+        if (patch.rules && patch.rules.length > rules.length) {
+          setEntry('');
+          setExit('');
+        }
+      }
+    } catch (error) {
+      message(error.code || 'service');
+    } finally {
+      saving.current = false;
+      setPending(false);
     }
-    const rule = {
-      at,
-      mode,
-      action,
-      ...(type === 'weekday' ? { day } : { date }),
-    };
-    setRules([...rules, rule]);
-    message('savedRule');
   }
 
-  async function save() {
-    if (enabled && Platform.Version >= 33) {
-      const result = await PermissionsAndroid.request(
-        PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
-      );
-      if (result !== 'granted') {
-        message('noticePermission');
-        return;
-      }
+  function add() {
+    const result = buildSchedule(rules, {
+      mode,
+      type,
+      days,
+      date,
+      entry,
+      exit,
+    });
+    if (result.error) {
+      message(result.error);
+      return;
     }
-    if (await run('configure', { zone, pause, enabled, rules }))
-      message('saved');
+    const activate =
+      mode === 'notify' &&
+      !active &&
+      !data.notifyConfigured &&
+      !visibleRules.length;
+    persist(
+      { rules: result.rules, ...(activate && { notifyEnabled: true }) },
+      activate,
+    );
   }
 
   const ruleIcon = (m) =>
@@ -125,44 +213,7 @@ export default function Settings({
 
   return (
     <>
-      {/* Master Automation Switch Banner (Android 15 style) */}
-      <Surface
-        elevation={0}
-        style={[
-          styles.masterBanner,
-          {
-            backgroundColor: enabled
-              ? colors.primaryContainer
-              : colors.surfaceContainerHigh,
-          },
-        ]}
-      >
-        <View style={styles.flexText}>
-          <Text
-            variant="titleMedium"
-            style={{
-              color: enabled ? colors.onPrimaryContainer : colors.onSurface,
-              fontWeight: '700',
-            }}
-          >
-            {t(enabled ? 'enabled' : 'scheduleOff')}
-          </Text>
-          <Text
-            variant="bodySmall"
-            style={{
-              color: enabled
-                ? colors.onPrimaryContainer
-                : colors.onSurfaceVariant,
-              opacity: 0.9,
-            }}
-          >
-            {t('settingsHelp')}
-          </Text>
-        </View>
-        <Switch value={enabled} onValueChange={setEnabled} />
-      </Surface>
-
-      {enabled && !state.exact && (
+      {data.enabled && !state.exact && (
         <Surface
           elevation={0}
           style={[
@@ -193,20 +244,213 @@ export default function Settings({
         </Surface>
       )}
 
+      {/* Add Rule Builder Card */}
+      <Surface
+        elevation={0}
+        style={[
+          styles.sectionCard,
+          { backgroundColor: colors.surfaceContainerLow },
+        ]}
+      >
+        <Text
+          variant="titleMedium"
+          style={{ color: colors.onSurface, fontWeight: '700' }}
+        >
+          {t('rules')}
+        </Text>
+        <SegmentedButtons
+          value={mode}
+          onValueChange={(value) => {
+            setMode(value);
+            setExpanded(false);
+          }}
+          density="small"
+          buttons={['notify', 'auto', 'off'].map((value) => ({
+            value,
+            label: t(value + 'Tab'),
+            disabled: pending,
+          }))}
+        />
+
+        {mode !== 'auto' && modeActive('auto') && (
+          <Text variant="bodySmall">{t('autoOn')}</Text>
+        )}
+        {mode !== 'off' && (
+          <SegmentedButtons
+            value={type}
+            onValueChange={setType}
+            density="small"
+            buttons={[
+              { value: 'weekday', label: t('weekday'), disabled: pending },
+              { value: 'exception', label: t('exception'), disabled: pending },
+            ]}
+          />
+        )}
+
+        {type === 'weekday' ? (
+          <View style={styles.fieldGroup}>
+            <Button
+              compact
+              disabled={pending}
+              onPress={() => setDays([1, 2, 3, 4, 5])}
+              style={{ alignSelf: 'flex-start' }}
+            >
+              {t('weekdaysShortcut')}
+            </Button>
+            <View style={styles.weekdayPickerRow}>
+              {weekdayInitials.map((initial, idx) => {
+                const id = idx + 1;
+                const selected = days.includes(id);
+                return (
+                  <TouchableRipple
+                    key={id}
+                    accessibilityRole="button"
+                    accessibilityLabel={weekdays[idx]}
+                    accessibilityState={{ selected }}
+                    disabled={pending}
+                    borderless
+                    onPress={() =>
+                      setDays((current) =>
+                        current.includes(id)
+                          ? current.filter((d) => d !== id)
+                          : [...current, id],
+                      )
+                    }
+                    style={[
+                      styles.weekdayCircle,
+                      {
+                        backgroundColor: selected
+                          ? colors.primary
+                          : colors.surfaceContainerHigh,
+                      },
+                    ]}
+                  >
+                    <Text
+                      variant="labelLarge"
+                      style={{
+                        color: selected
+                          ? colors.onPrimary
+                          : colors.onSurfaceVariant,
+                        fontWeight: '700',
+                      }}
+                    >
+                      {initial}
+                    </Text>
+                  </TouchableRipple>
+                );
+              })}
+            </View>
+          </View>
+        ) : (
+          <View style={styles.exceptionWrap}>
+            <Text
+              variant="bodySmall"
+              style={{ color: colors.onSurfaceVariant }}
+            >
+              {t(mode === 'off' ? 'wholeDayHint' : 'replace')}
+            </Text>
+            <TextInput
+              mode="outlined"
+              label={t('date')}
+              editable={!pending}
+              autoCorrect={false}
+              value={date}
+              onChangeText={setDate}
+              left={<TextInput.Icon icon="calendar-today" />}
+              outlineStyle={styles.inputOutline}
+            />
+          </View>
+        )}
+
+        {mode !== 'off' && (
+          <>
+            <Text
+              variant="bodySmall"
+              style={{ color: colors.onSurfaceVariant }}
+            >
+              {t('scheduleHint')}
+            </Text>
+            <View style={styles.timeRow}>
+              <TextInput
+                mode="outlined"
+                label={t('in')}
+                placeholder="08:00"
+                value={entry}
+                editable={!pending}
+                onChangeText={setEntry}
+                style={styles.flexText}
+                outlineStyle={styles.inputOutline}
+              />
+              <TextInput
+                mode="outlined"
+                label={t('out')}
+                placeholder="17:00"
+                value={exit}
+                editable={!pending}
+                onChangeText={setExit}
+                style={styles.flexText}
+                outlineStyle={styles.inputOutline}
+              />
+            </View>
+          </>
+        )}
+
+        {mode !== 'off' && (
+          <View style={styles.accountRow}>
+            <View style={styles.flexText}>
+              <Text variant="titleSmall">
+                {t(mode + (active ? 'On' : 'Off'))}
+              </Text>
+              {mode === 'auto' && (
+                <Text
+                  variant="bodySmall"
+                  style={{ color: colors.onSurfaceVariant }}
+                >
+                  {t('autoHint')}
+                </Text>
+              )}
+            </View>
+            <Switch
+              value={active}
+              disabled={pending || busy}
+              accessibilityLabel={t(mode + 'Tab')}
+              onValueChange={(value) =>
+                persist({ [mode + 'Enabled']: value }, value)
+              }
+            />
+          </View>
+        )}
+
+        <Button
+          mode="contained-tonal"
+          icon="plus"
+          disabled={
+            pending ||
+            busy ||
+            (mode !== 'off' && !entry.trim() && !exit.trim()) ||
+            (type === 'weekday' && !days.length)
+          }
+          onPress={add}
+          style={styles.tonalButton}
+        >
+          {t('add')}
+        </Button>
+      </Surface>
+
       {/* Active Rules List */}
       <View style={styles.sectionHeader}>
         <Text
           variant="titleSmall"
           style={{ color: colors.primary, fontWeight: '700' }}
         >
-          {t('activeRules')}
+          {t(mode + 'List')}
         </Text>
         <Text variant="labelMedium" style={{ color: colors.onSurfaceVariant }}>
-          {rules.length}
+          {visibleRules.length}
         </Text>
       </View>
 
-      {rules.length === 0 ? (
+      {visibleRules.length === 0 ? (
         <Surface
           elevation={0}
           style={[
@@ -225,7 +469,7 @@ export default function Settings({
         </Surface>
       ) : (
         <View style={styles.ruleList}>
-          {rules.map((r, i) => {
+          {(expanded ? visibleRules : visibleRules.slice(0, 4)).map((r, i) => {
             const isEntry = r.action === 'in';
             return (
               <Surface
@@ -266,7 +510,7 @@ export default function Settings({
                     variant="titleMedium"
                     style={{ color: colors.onSurface, fontWeight: '700' }}
                   >
-                    {r.at}{' '}
+                    {r.allDay ? t('wholeDay') : r.at}{' '}
                     <Text
                       variant="bodyMedium"
                       style={{
@@ -284,7 +528,7 @@ export default function Settings({
                     variant="bodySmall"
                     style={{ color: colors.onSurfaceVariant }}
                   >
-                    {t(r.action)} · {t(r.mode)}
+                    {r.allDay ? t('off') : t(r.action) + ' · ' + t(r.mode)}
                   </Text>
                 </View>
                 <IconButton
@@ -292,150 +536,23 @@ export default function Settings({
                   size={20}
                   iconColor={colors.onSurfaceVariant}
                   accessibilityLabel={t('delete')}
-                  onPress={() => setRules(rules.filter((_, idx) => idx !== i))}
+                  disabled={pending || busy}
+                  onPress={() =>
+                    persist({ rules: rules.filter((rule) => rule !== r) })
+                  }
                 />
               </Surface>
             );
           })}
+          {visibleRules.length > 4 && (
+            <Button onPress={() => setExpanded(!expanded)}>
+              {expanded
+                ? t('showLess')
+                : t('showAll') + ' (' + visibleRules.length + ')'}
+            </Button>
+          )}
         </View>
       )}
-
-      {/* Add Rule Builder Card */}
-      <Surface
-        elevation={0}
-        style={[
-          styles.sectionCard,
-          { backgroundColor: colors.surfaceContainerLow },
-        ]}
-      >
-        <Text
-          variant="titleMedium"
-          style={{ color: colors.onSurface, fontWeight: '700' }}
-        >
-          {t('add')}
-        </Text>
-
-        <SegmentedButtons
-          value={type}
-          onValueChange={setType}
-          density="small"
-          buttons={[
-            { value: 'weekday', label: t('weekday') },
-            { value: 'exception', label: t('exception') },
-          ]}
-        />
-
-        {type === 'weekday' ? (
-          <View style={styles.weekdayPickerRow}>
-            {weekdayInitials.map((initial, idx) => {
-              const id = idx + 1;
-              const selected = day === id;
-              return (
-                <TouchableRipple
-                  key={id}
-                  accessibilityRole="button"
-                  accessibilityLabel={weekdays[idx]}
-                  accessibilityState={{ selected }}
-                  borderless
-                  onPress={() => setDay(id)}
-                  style={[
-                    styles.weekdayCircle,
-                    {
-                      backgroundColor: selected
-                        ? colors.primary
-                        : colors.surfaceContainerHigh,
-                    },
-                  ]}
-                >
-                  <Text
-                    variant="labelLarge"
-                    style={{
-                      color: selected
-                        ? colors.onPrimary
-                        : colors.onSurfaceVariant,
-                      fontWeight: '700',
-                    }}
-                  >
-                    {initial}
-                  </Text>
-                </TouchableRipple>
-              );
-            })}
-          </View>
-        ) : (
-          <View style={styles.exceptionWrap}>
-            <Text
-              variant="bodySmall"
-              style={{ color: colors.onSurfaceVariant }}
-            >
-              {t('replace')}
-            </Text>
-            <TextInput
-              mode="outlined"
-              label={t('date')}
-              value={date}
-              onChangeText={setDate}
-              left={<TextInput.Icon icon="calendar-today" />}
-              outlineStyle={styles.inputOutline}
-            />
-          </View>
-        )}
-
-        <TextInput
-          mode="outlined"
-          label={t('time')}
-          value={at}
-          onChangeText={setAt}
-          left={<TextInput.Icon icon="clock-outline" />}
-          outlineStyle={styles.inputOutline}
-        />
-
-        <View style={styles.fieldGroup}>
-          <Text
-            variant="labelMedium"
-            style={{ color: colors.onSurfaceVariant, fontWeight: '600' }}
-          >
-            {t('actionLabel')}
-          </Text>
-          <SegmentedButtons
-            value={action}
-            onValueChange={setAction}
-            density="small"
-            buttons={[
-              { value: 'in', label: t('in'), icon: 'login' },
-              { value: 'out', label: t('out'), icon: 'logout' },
-            ]}
-          />
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text
-            variant="labelMedium"
-            style={{ color: colors.onSurfaceVariant, fontWeight: '600' }}
-          >
-            {t('modeLabel')}
-          </Text>
-          <SegmentedButtons
-            value={mode}
-            onValueChange={setMode}
-            density="small"
-            buttons={[
-              { value: 'notify', label: t('notify') },
-              { value: 'auto', label: t('auto') },
-              { value: 'off', label: t('off') },
-            ]}
-          />
-        </View>
-
-        <Button
-          mode="contained-tonal"
-          icon="plus"
-          onPress={add}
-          style={styles.tonalButton}
-        >
-          {t('add')}
-        </Button>
-      </Surface>
 
       {/* Appearance Card */}
       <Surface
@@ -478,39 +595,21 @@ export default function Settings({
         >
           {t('configSection')}
         </Text>
-        <TextInput
-          mode="outlined"
+        <Preference
           label={t('zone')}
-          value={zone}
-          onChangeText={setZone}
+          icon="earth"
+          initial={state.zone}
           autoCapitalize="none"
-          left={<TextInput.Icon icon="earth" />}
-          outlineStyle={styles.inputOutline}
+          onSave={(zone) => configure({ zone })}
         />
-        <TextInput
-          mode="outlined"
+        <Preference
           label={t('pause')}
+          icon="calendar-remove-outline"
+          initial={data.pause || ''}
           placeholder="AAAA-MM-DD"
-          value={pause}
-          onChangeText={setPause}
-          left={<TextInput.Icon icon="calendar-remove-outline" />}
-          outlineStyle={styles.inputOutline}
+          onSave={(pause) => configure({ pause })}
         />
       </Surface>
-
-      {/* Primary Save CTA */}
-      <Button
-        mode="contained"
-        icon="check"
-        disabled={busy}
-        loading={busy}
-        onPress={save}
-        contentStyle={styles.saveContent}
-        style={styles.saveButton}
-        labelStyle={styles.saveLabel}
-      >
-        {t('save')}
-      </Button>
 
       {/* Account Card */}
       <Surface
@@ -664,13 +763,9 @@ export default function Settings({
 }
 
 const styles = StyleSheet.create({
-  masterBanner: {
+  timeRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: 18,
-    paddingVertical: 16,
-    borderRadius: 26,
+    gap: 12,
   },
   warningBanner: {
     flexDirection: 'row',
@@ -724,13 +819,15 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   weekdayPickerRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: 6,
   },
   weekdayCircle: {
-    width: 40,
-    height: 40,
+    flexGrow: 1,
+    minWidth: 30,
+    height: 42,
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
@@ -746,16 +843,6 @@ const styles = StyleSheet.create({
   },
   tonalButton: {
     borderRadius: 16,
-  },
-  saveButton: {
-    borderRadius: 18,
-  },
-  saveContent: {
-    height: 52,
-  },
-  saveLabel: {
-    fontSize: 15,
-    fontWeight: '700',
   },
   accountRow: {
     flexDirection: 'row',

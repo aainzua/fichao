@@ -189,8 +189,16 @@ class Attendance(val context: Context) {
         save()
     }
 
+    fun modeEnabled(mode: String): Boolean =
+        data.optBoolean("enabled") &&
+            data.optBoolean(mode + "Enabled", data.rows("rules").any { it.optString("mode") == mode })
+
     fun configure(input: JSONObject) {
-        ZoneId.of(input.getString("zone"))
+        // A field can finish editing while its company is being closed.
+        if (company.isEmpty() || company != input.getString("company")) return
+        val notify = input.optBoolean("notifyEnabled", modeEnabled("notify"))
+        val auto = input.optBoolean("autoEnabled", modeEnabled("auto"))
+        if (input.has("zone")) ZoneId.of(input.getString("zone"))
         input.optString("pause").takeIf { it.isNotBlank() }?.let { LocalDate.parse(it) }
         val rules = input.rows("rules")
         rules.forEach {
@@ -212,7 +220,9 @@ class Attendance(val context: Context) {
                 }
                 .size == rules.size
         )
-        listOf("zone", "pause", "enabled", "rules").forEach { data.put(it, input.get(it)) }
+        listOf("zone", "pause", "rules").filter(input::has).forEach { data.put(it, input.get(it)) }
+        if (input.has("notifyEnabled")) data.put("notifyConfigured", true)
+        data.put("notifyEnabled", notify).put("autoEnabled", auto).put("enabled", notify || auto)
         data.remove("next")
         data.remove("tap")
         save()
