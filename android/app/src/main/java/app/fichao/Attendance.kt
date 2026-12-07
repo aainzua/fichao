@@ -145,20 +145,29 @@ class Attendance(val context: Context) {
         save()
     }
 
-    fun expected(): String {
-        val latest =
-            (data.rows("history") + data.rows("queue")).maxByOrNull { it.getString("time") }
-        return if (latest?.optString("action") == "in") "out" else "in"
+    private fun latestPunch() =
+        (data.rows("history") + data.rows("queue")).maxByOrNull { it.getString("time") }?.punch()
+
+    fun expected(): String = if (latestPunch()?.action == "in") "out" else "in"
+
+    fun manual(action: String, requestedAt: Instant) {
+        queuePunch(Punch(requestedAt.atZone(zone).format(stamp), action))
     }
 
-    fun manual(action: String, requestedAt: Instant = Instant.now()) {
-        require(action == expected())
-        val p = Punch(requestedAt.atZone(zone).format(stamp), action)
+    fun scheduledPunch(action: String, scheduledAt: LocalDateTime) {
+        val p = Punch(scheduledAt.format(stamp), action)
+        val latest = latestPunch()
+        if (latest != null && latest.time >= p.time) throw Problem("conflict")
+        queuePunch(p)
+    }
+
+    private fun queuePunch(p: Punch) {
+        require(p.action == expected())
         val queued = data.rows("queue")
         data.put("queue", JSONArray(queued + p.json()))
         save()
         val next = data.optJSONObject("next")
-        if (next?.optString("action") == action && next.optString("date") == p.time.take(10))
+        if (next?.optString("action") == p.action && next.optString("date") == p.time.take(10))
             Alarms.skip(this)
         if (queued.isEmpty()) sendFirst()
     }

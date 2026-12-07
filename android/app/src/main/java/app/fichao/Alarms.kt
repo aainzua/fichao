@@ -155,7 +155,12 @@ object Alarms {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
             builder.addAction(
-                Notification.Action.Builder(null, c.getString(R.string.clock_now), tap).build()
+                Notification.Action.Builder(
+                        null,
+                        c.getString(R.string.clock_at, action.getString("at")),
+                        tap,
+                    )
+                    .build()
             )
         }
         nm.notify(2, builder.build())
@@ -174,7 +179,9 @@ object Alarms {
             e.data.remove("tap")
             e.save()
             try {
-                if (tap.getString("action") == e.expected()) e.manual(tap.getString("action"))
+                val date = LocalDate.parse(tap.getString("date"))
+                val time = LocalTime.parse(tap.getString("at"))
+                e.scheduledPunch(tap.getString("action"), date.atTime(time))
             } catch (ex: Exception) {
                 if (ex is Problem && ex.code == "auth") e.authFailed()
             }
@@ -203,7 +210,7 @@ object Alarms {
                             .put("token", java.util.UUID.randomUUID().toString())
                     e.data.put("tap", tap)
                     e.save()
-                    notify(e, c.getString(R.string.reminder, label), tap)
+                    notify(e, c.getString(R.string.reminder, label, tap.getString("at")), tap)
                 }
             } else {
                 e.refresh()
