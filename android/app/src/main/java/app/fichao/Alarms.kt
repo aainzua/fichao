@@ -11,6 +11,8 @@ import org.json.JSONObject
 object Alarms {
     private const val FIRE = "app.fichao.FIRE"
     private const val TAP = "app.fichao.PUNCH"
+    private const val GRACE = 900000L
+    private const val RETRY = 60000L
 
     private fun alarm(c: Context) = c.getSystemService(AlarmManager::class.java)
 
@@ -53,7 +55,12 @@ object Alarms {
 
     fun plan(e: Attendance) {
         alarm(e.context).cancel(pending(e.context))
-        if (e.company.isEmpty() || e.session.optBoolean("expired") || !e.data.optBoolean("enabled"))
+        if (
+            e.company.isEmpty() ||
+                e.session.optBoolean("expired") ||
+                !e.data.optBoolean("enabled") ||
+                !e.permitted()
+        )
             return
         e.data.optJSONObject("next")?.let {
             schedule(e, it)
@@ -199,10 +206,7 @@ object Alarms {
         val action = n.getString("action")
         val label = c.getString(if (action == "in") R.string.entry else R.string.exit_work)
         try {
-            val missed =
-                System.currentTimeMillis() >
-                    n.getLong("end") + (if (n.getString("mode") == "notify") 900000L else 0L)
-            if (missed) throw Problem("missed")
+            if (System.currentTimeMillis() > n.getLong("end") + GRACE) throw Problem("missed")
             if (n.getString("mode") == "notify") {
                 if (action == e.expected()) {
                     val tap =
@@ -214,10 +218,26 @@ object Alarms {
                 }
             } else {
                 e.refresh()
-                if (e.data.rows("queue").isNotEmpty()) throw Problem("conflict")
-                if (action == e.expected()) {
-                    if (System.currentTimeMillis() > n.getLong("end")) throw Problem("missed")
-                    val p = Punch(e.now.format(stamp), action)
+                val attempt = n.optJSONObject("punch")?.punch()
+                if (attempt != null && e.data.rows("history").any { it.punch() == attempt }) {
+                    // An earlier try reached the service although its answer was lost.
+                    notify(e, c.getString(R.string.confirmed, label, attempt.time.substring(11, 16)))
+                    return
+                }
+                val queue = e.data.rows("queue")
+                val resend = attempt != null && queue.singleOrNull()?.punch() == attempt
+                if (!resend && queue.isNotEmpty()) throw Problem("conflict")
+                if (resend || action == e.expected()) {
+                    val p =
+                        attempt?.takeIf { resend }
+                            ?: Punch(
+                                // A delayed alarm records the time planned inside the window.
+                                (if (System.currentTimeMillis() <= n.getLong("end")) e.now
+                                    else Instant.ofEpochMilli(n.getLong("when")).atZone(e.zone))
+                                    .format(stamp),
+                                action,
+                            )
+                    n.put("punch", p.json())
                     // Persist the attempt before sending so a lost response can be reconciled.
                     e.data.put("queue", JSONArray(listOf(p.json())))
                     e.save()
@@ -239,9 +259,17 @@ object Alarms {
             }
         } catch (ex: Exception) {
             if (ex is Problem && ex.code == "auth") e.authFailed()
-            e.data.put("missed", JSONObject(n.toString()))
-            e.save()
-            notify(e, c.getString(R.string.missed, label, n.getString("at")))
+            // Connectivity drops (e.g. right after Doze) are retried until the grace period ends.
+            val transient = ex is java.io.IOException || (ex is Problem && ex.code == "service")
+            val retry = System.currentTimeMillis() + RETRY
+            if (transient && n.getString("mode") == "auto" && retry <= n.getLong("end") + GRACE) {
+                e.data.put("next", JSONObject(n.toString()).put("when", retry))
+                e.save()
+            } else {
+                e.data.put("missed", JSONObject(n.toString()))
+                e.save()
+                notify(e, c.getString(R.string.missed, label, n.getString("at")))
+            }
         } finally {
             plan(e)
         }

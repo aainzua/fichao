@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   NativeModules,
   PermissionsAndroid,
   Platform,
@@ -21,6 +22,26 @@ import {
 import { capitalize, dateLabel, t, weekdayInitials, weekdays } from './i18n';
 
 import { buildSchedule } from './schedules';
+
+const permissionSteps = ['notifications', 'exact', 'battery'];
+
+// Resolves once the user comes back from a system permission screen. If no
+// screen opened, it gives up after a moment instead of waiting forever.
+function returnToApp() {
+  return new Promise((resolve) => {
+    let left = false;
+    const done = () => {
+      clearTimeout(timer);
+      sub.remove();
+      resolve();
+    };
+    const timer = setTimeout(() => !left && done(), 3000);
+    const sub = AppState.addEventListener('change', (status) => {
+      if (status !== 'active') left = true;
+      else if (left) done();
+    });
+  });
+}
 
 function Preference({ label, initial, icon, onSave, ...props }) {
   const [value, setValue] = useState(initial);
@@ -101,9 +122,13 @@ export default function Settings({
   const saving = useRef(false);
   const [pending, setPending] = useState(false);
   const modeActive = (value) =>
+    !!state.permitted &&
     !!data.enabled &&
     (data[value + 'Enabled'] ?? rules.some((rule) => rule.mode === value));
   const active = modeActive(mode);
+  // Alerts and auto punches are only configurable once their switch is on,
+  // which in turn requires every background permission.
+  const locked = pending || (mode !== 'off' && !active);
   const visibleRules = rules
     .filter((rule) => rule.mode === mode)
     .sort(
@@ -149,23 +174,38 @@ export default function Settings({
     }
   }
 
+  // Walks the user through every permission background punches need and
+  // reports whether all of them ended up granted.
+  async function grant() {
+    const permissions = async () =>
+      JSON.parse(await NativeModules.Attendance.run('state', '{}'))
+        .permissions;
+    for (const step of permissionSteps) {
+      if ((await permissions())[step]) continue;
+      if (step === 'notifications' && Platform.Version >= 33) {
+        await PermissionsAndroid.request(
+          PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+        );
+        if ((await permissions())[step]) continue;
+      }
+      const back = returnToApp();
+      await NativeModules.Attendance.run(step, '{}');
+      await back;
+      if (!(await permissions())[step]) {
+        message(step + 'Permission');
+        return false;
+      }
+    }
+    return true;
+  }
+
   async function persist(patch, enableMode) {
     if (saving.current) return;
     saving.current = true;
     setPending(true);
     try {
-      if (enableMode && Platform.Version >= 33) {
-        const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
-        if (
-          !(await PermissionsAndroid.check(permission)) &&
-          (await PermissionsAndroid.request(permission)) !== 'granted'
-        ) {
-          message('noticePermission');
-          // Keep the new schedule available for activation later.
-          if (!patch.rules) return;
-          patch[mode + 'Enabled'] = false;
-        }
-      }
+      // Without every permission the switch and its settings stay off.
+      if (enableMode && !(await grant())) return;
       if (await configure(patch)) {
         if (patch.rules && patch.rules.length > rules.length) {
           setEntry('');
@@ -193,15 +233,7 @@ export default function Settings({
       message(result.error);
       return;
     }
-    const activate =
-      mode === 'notify' &&
-      !active &&
-      !data.notifyConfigured &&
-      !visibleRules.length;
-    persist(
-      { rules: result.rules, ...(activate && { notifyEnabled: true }) },
-      activate,
-    );
+    persist({ rules: result.rules }, false);
   }
 
   const ruleIcon = (m) =>
@@ -213,37 +245,6 @@ export default function Settings({
 
   return (
     <>
-      {data.enabled && !state.exact && (
-        <Surface
-          elevation={0}
-          style={[
-            styles.warningBanner,
-            { backgroundColor: colors.warningContainer },
-          ]}
-        >
-          <Icon
-            source="alert-circle-outline"
-            size={20}
-            color={colors.warning}
-          />
-          <Text
-            variant="bodySmall"
-            style={{ flex: 1, color: colors.onWarningContainer }}
-          >
-            {t('permission')}
-          </Text>
-          <Button
-            mode="contained-tonal"
-            compact
-            buttonColor={colors.surfaceContainerLowest}
-            textColor={colors.onWarningContainer}
-            onPress={() => run('exact')}
-          >
-            {t('select')}
-          </Button>
-        </Surface>
-      )}
-
       {/* Add Rule Builder Card */}
       <Surface
         elevation={0}
@@ -272,6 +273,36 @@ export default function Settings({
           }))}
         />
 
+        {mode !== 'off' && (
+          <View style={styles.accountRow}>
+            <View style={styles.flexText}>
+              <Text variant="titleSmall">
+                {t(mode + (active ? 'On' : 'Off'))}
+              </Text>
+              <Text
+                variant="bodySmall"
+                style={{ color: colors.onSurfaceVariant }}
+              >
+                {t(
+                  !active
+                    ? 'lockedHint'
+                    : mode === 'auto'
+                      ? 'autoHint'
+                      : 'notifyHint',
+                )}
+              </Text>
+            </View>
+            <Switch
+              value={active}
+              disabled={pending || busy}
+              accessibilityLabel={t(mode + 'Tab')}
+              onValueChange={(value) =>
+                persist({ [mode + 'Enabled']: value }, value)
+              }
+            />
+          </View>
+        )}
+
         {mode !== 'auto' && modeActive('auto') && (
           <Text variant="bodySmall">{t('autoOn')}</Text>
         )}
@@ -281,8 +312,8 @@ export default function Settings({
             onValueChange={setType}
             density="small"
             buttons={[
-              { value: 'weekday', label: t('weekday'), disabled: pending },
-              { value: 'exception', label: t('exception'), disabled: pending },
+              { value: 'weekday', label: t('weekday'), disabled: locked },
+              { value: 'exception', label: t('exception'), disabled: locked },
             ]}
           />
         )}
@@ -291,7 +322,7 @@ export default function Settings({
           <View style={styles.fieldGroup}>
             <Button
               compact
-              disabled={pending}
+              disabled={locked}
               onPress={() => setDays([1, 2, 3, 4, 5])}
               style={{ alignSelf: 'flex-start' }}
             >
@@ -307,7 +338,7 @@ export default function Settings({
                     accessibilityRole="button"
                     accessibilityLabel={weekdays[idx]}
                     accessibilityState={{ selected }}
-                    disabled={pending}
+                    disabled={locked}
                     borderless
                     onPress={() =>
                       setDays((current) =>
@@ -352,7 +383,7 @@ export default function Settings({
             <TextInput
               mode="outlined"
               label={t('date')}
-              editable={!pending}
+              editable={!locked}
               autoCorrect={false}
               value={date}
               onChangeText={setDate}
@@ -376,7 +407,7 @@ export default function Settings({
                 label={t('in')}
                 placeholder="08:00"
                 value={entry}
-                editable={!pending}
+                editable={!locked}
                 onChangeText={setEntry}
                 style={styles.flexText}
                 outlineStyle={styles.inputOutline}
@@ -386,7 +417,7 @@ export default function Settings({
                 label={t('out')}
                 placeholder="17:00"
                 value={exit}
-                editable={!pending}
+                editable={!locked}
                 onChangeText={setExit}
                 style={styles.flexText}
                 outlineStyle={styles.inputOutline}
@@ -395,37 +426,11 @@ export default function Settings({
           </>
         )}
 
-        {mode !== 'off' && (
-          <View style={styles.accountRow}>
-            <View style={styles.flexText}>
-              <Text variant="titleSmall">
-                {t(mode + (active ? 'On' : 'Off'))}
-              </Text>
-              {mode === 'auto' && (
-                <Text
-                  variant="bodySmall"
-                  style={{ color: colors.onSurfaceVariant }}
-                >
-                  {t('autoHint')}
-                </Text>
-              )}
-            </View>
-            <Switch
-              value={active}
-              disabled={pending || busy}
-              accessibilityLabel={t(mode + 'Tab')}
-              onValueChange={(value) =>
-                persist({ [mode + 'Enabled']: value }, value)
-              }
-            />
-          </View>
-        )}
-
         <Button
           mode="contained-tonal"
           icon="plus"
           disabled={
-            pending ||
+            locked ||
             busy ||
             (mode !== 'off' && !entry.trim() && !exit.trim()) ||
             (type === 'weekday' && !days.length)

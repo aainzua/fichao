@@ -1,6 +1,8 @@
 package app.fichao
 
+import android.app.NotificationManager
 import android.content.Context
+import android.os.PowerManager
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executors
@@ -56,6 +58,8 @@ class Attendance(val context: Context) {
             .put("expired", session.optBoolean("expired"))
             .put("data", data)
             .put("zone", zone.id)
+            .put("permissions", permissions())
+            .put("permitted", permitted())
             .put("exact", Alarms.exact(context))
             .put("today", now.toLocalDate().toString())
             .put("version", BuildConfig.VERSION_NAME)
@@ -198,15 +202,36 @@ class Attendance(val context: Context) {
         save()
     }
 
-    fun modeEnabled(mode: String): Boolean =
+    // Background punches are only reliable with on-time alarms, no battery restrictions and a
+    // way to report the result, so both modes stay inactive until all of them are granted.
+    fun permissions(): JSONObject =
+        JSONObject()
+            .put(
+                "notifications",
+                context.getSystemService(NotificationManager::class.java).areNotificationsEnabled(),
+            )
+            .put("exact", Alarms.exact(context))
+            .put(
+                "battery",
+                context
+                    .getSystemService(PowerManager::class.java)
+                    .isIgnoringBatteryOptimizations(context.packageName),
+            )
+
+    fun permitted() = permissions().let { p -> p.keys().asSequence().all(p::getBoolean) }
+
+    // What the user configured, regardless of whether permissions currently allow it.
+    fun wanted(mode: String): Boolean =
         data.optBoolean("enabled") &&
             data.optBoolean(mode + "Enabled", data.rows("rules").any { it.optString("mode") == mode })
+
+    fun modeEnabled(mode: String): Boolean = wanted(mode) && permitted()
 
     fun configure(input: JSONObject) {
         // A field can finish editing while its company is being closed.
         if (company.isEmpty() || company != input.getString("company")) return
-        val notify = input.optBoolean("notifyEnabled", modeEnabled("notify"))
-        val auto = input.optBoolean("autoEnabled", modeEnabled("auto"))
+        val notify = input.optBoolean("notifyEnabled", wanted("notify"))
+        val auto = input.optBoolean("autoEnabled", wanted("auto"))
         if (input.has("zone")) ZoneId.of(input.getString("zone"))
         input.optString("pause").takeIf { it.isNotBlank() }?.let { LocalDate.parse(it) }
         val rules = input.rows("rules")

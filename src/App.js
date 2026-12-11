@@ -154,7 +154,7 @@ function Home({ state, run, busy, review }) {
   );
 
   const inside = last?.action === 'in';
-  const next = data.enabled && data.next;
+  const next = data.enabled && state.permitted && data.next;
 
   const formatEvent = (ms) =>
     new Intl.DateTimeFormat(locale, {

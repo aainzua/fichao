@@ -32,7 +32,7 @@ const es = {
   next: 'Próximo evento',
   window: 'Ventana',
   skip: 'Omitir',
-  missed: 'Fichaje pendiente de revisión',
+  missed: 'Fichaje no realizado',
   edit: 'Solicitar corrección',
   proposed: 'Cambio enviado',
   date: 'Fecha (AAAA-MM-DD)',
@@ -58,9 +58,12 @@ const es = {
   replace: 'Las excepciones sustituyen a las reglas semanales de esa fecha.',
   signout: 'Cerrar sesión',
   change: 'Cambiar empresa',
-  permission: 'Permitir alarmas exactas',
-  noticePermission:
-    'Permite las notificaciones para activar los avisos y recibir el resultado de los autofichajes.',
+  notificationsPermission:
+    'Sin notificaciones no se pueden activar las alertas ni los autofichajes.',
+  exactPermission:
+    'Sin alarmas exactas los fichajes pueden llegar tarde, así que no se activan.',
+  batteryPermission:
+    'Quita la restricción de batería de Fichao para activar las alertas y los autofichajes.',
   auth: 'Comprueba tus credenciales de acceso.',
   network: 'Sin conexión. Revisa los intentos pendientes antes de enviarlos.',
   service: 'El servicio no pudo completar la operación.',
@@ -110,6 +113,9 @@ const es = {
   autoOn: 'Autofichajes activados',
   autoOff: 'Autofichajes desactivados',
   autoHint: 'Hora aleatoria con un margen de ±2,5 min.',
+  notifyHint: 'Te avisamos a la hora configurada para que fiches.',
+  lockedHint:
+    'Actívalo para configurar horarios. Pediremos notificaciones, alarmas exactas y batería sin restricciones.',
   retry: 'Reintentar guardado',
   alreadyAdded: 'Estos horarios ya están añadidos.',
   modeConflict:

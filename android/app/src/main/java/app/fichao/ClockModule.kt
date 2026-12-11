@@ -120,6 +120,22 @@ class ClockModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
                                     )
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             )
+                    "battery" ->
+                        if (!e.permissions().getBoolean("battery"))
+                            ctx.startActivity(
+                                Intent(
+                                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                        Uri.parse("package:" + ctx.packageName),
+                                    )
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                    "notifications" ->
+                        if (!e.permissions().getBoolean("notifications"))
+                            ctx.startActivity(
+                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
                     "resume" -> Alarms.plan(e)
                     "reviewed" -> {
                         e.data.remove("missed")
