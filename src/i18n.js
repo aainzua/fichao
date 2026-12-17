@@ -113,7 +113,7 @@ const es = {
   autoOn: 'Autofichajes activados',
   autoOff: 'Autofichajes desactivados',
   autoHint: 'Hora aleatoria con un margen de ±2,5 min.',
-  notifyHint: 'Te avisamos a la hora configurada para que fiches.',
+  notifyHint: 'El botón del aviso registra una hora aleatoria de hasta 2,5 min antes o después de la hora configurada.',
   lockedHint:
     'Actívalo para configurar horarios. Pediremos notificaciones, alarmas exactas y batería sin restricciones.',
   retry: 'Reintentar guardado',

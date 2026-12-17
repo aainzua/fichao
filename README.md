@@ -14,7 +14,9 @@ La compilación `Fichao.apk` usa TiqApp. Introduce el NIF, el PIN y la clave de 
 - **Calendario** muestra el mes y las marcas del día seleccionado. Suma tramos cerrados, reparte los turnos nocturnos entre los días e identifica tramos incompletos. Toca una marca para proponer otra fecha u hora. La propuesta permanece visible hasta observar el cambio en el registro.
 - **Ajustes** permite añadir varias reglas por día, elegir la zona horaria del centro y pausar hasta una fecha. Selecciona los días, indica la entrada, la salida o ambas y pulsa **Añadir horario**. Repite para un turno partido. Las preferencias se guardan al terminar de editarlas. Alertas y autofichajes tienen interruptores independientes. Las excepciones de una fecha sustituyen a las semanales de ese día. Para desactivar un día entero usa una excepción **Sin acción**.
 
-Cada regla puede avisar, autofichar o permanecer desactivada. El autofichaje elige una hora entre 150 segundos antes y 150 segundos después de la prevista. El trabajo se ejecuta en Android con una alarma, sin mantener React Native activo. Se registra la hora efectiva. Una oportunidad vencida aparece en Jornada para su revisión. En Android 12 o superior, **Permitir alarmas exactas** abre el ajuste del sistema. Con el permiso desactivado se emplean alarmas inexactas y puede vencer la ventana.
+Cada regla puede avisar, autofichar o permanecer desactivada. El autofichaje y el botón del aviso eligen una hora al azar entre 150 segundos antes y 150 segundos después de la prevista. El aviso se programa a la hora configurada y el momento de la pulsación no influye en la hora registrada.
+
+El trabajo se ejecuta en Android con una alarma, sin mantener React Native activo. Una oportunidad vencida aparece en Jornada para su revisión. En Android 12 o superior, **Permitir alarmas exactas** abre el ajuste del sistema. Con el permiso desactivado se emplean alarmas inexactas y puede vencer la ventana.
 
 ## Compilar
 

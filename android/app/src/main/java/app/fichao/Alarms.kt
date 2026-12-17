@@ -11,6 +11,7 @@ import org.json.JSONObject
 object Alarms {
     private const val FIRE = "app.fichao.FIRE"
     private const val TAP = "app.fichao.PUNCH"
+    private const val WINDOW_SECONDS = 150L
     private const val GRACE = 900000L
     private const val RETRY = 60000L
 
@@ -104,7 +105,7 @@ object Alarms {
                 val id = "$local/" + rule.getString("action")
                 if (id in consumed) continue
                 val auto = rule.getString("mode") == "auto"
-                val window = if (auto) 150000L else 0L
+                val window = if (auto) WINDOW_SECONDS * 1000 else 0L
                 if (nominal + window < now) continue
                 val fire =
                     if (auto) Random.nextLong(maxOf(now, nominal - window), nominal + window + 1)
@@ -188,7 +189,8 @@ object Alarms {
             try {
                 val date = LocalDate.parse(tap.getString("date"))
                 val time = LocalTime.parse(tap.getString("at"))
-                e.scheduledPunch(tap.getString("action"), date.atTime(time))
+                val offset = Random.nextLong(-WINDOW_SECONDS, WINDOW_SECONDS + 1)
+                e.scheduledPunch(tap.getString("action"), date.atTime(time).plusSeconds(offset))
             } catch (ex: Exception) {
                 if (ex is Problem && ex.code == "auth") e.authFailed()
             }
