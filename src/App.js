@@ -47,11 +47,10 @@ const tabs = [
   ['settings', 'tune-variant', 'tune-variant'],
 ];
 
-function Login({ run, busy, hasKey }) {
+function Login({ run, busy, pinChange }) {
   const { colors } = useTheme();
   const [nif, setNif] = useState('');
   const [pin, setPin] = useState('');
-  const [key, setKey] = useState('');
 
   return (
     <View style={styles.loginContainer}>
@@ -79,6 +78,11 @@ function Login({ run, busy, hasKey }) {
       >
         {t('loginSubtitle')}
       </Text>
+      {pinChange && (
+        <Text variant="bodyMedium" style={{ color: colors.error }}>
+          {t('pinChange')} {t('pinChangePaused')}
+        </Text>
+      )}
 
       <Surface
         elevation={0}
@@ -105,23 +109,11 @@ function Login({ run, busy, hasKey }) {
           left={<TextInput.Icon icon="lock-outline" />}
           outlineStyle={styles.inputOutline}
         />
-        {!hasKey && (
-          <TextInput
-            mode="outlined"
-            autoCapitalize="none"
-            secureTextEntry
-            label={t('key')}
-            value={key}
-            onChangeText={setKey}
-            left={<TextInput.Icon icon="key-variant" />}
-            outlineStyle={styles.inputOutline}
-          />
-        )}
         <Button
           mode="contained"
           loading={busy}
-          disabled={busy || !nif || !pin || (!hasKey && !key)}
-          onPress={() => run('login', { nif, pin, key })}
+          disabled={busy || !nif || !pin}
+          onPress={() => run('login', { nif, pin })}
           contentStyle={styles.ctaContent}
           style={styles.ctaButton}
           labelStyle={styles.ctaLabel}
@@ -599,7 +591,7 @@ function Workspace({ themeMode, onThemeChange }) {
           applyState(await bridge('refresh'));
       } catch (error) {
         message(error.code || 'service');
-        if (error.code === 'auth') applyState(await bridge('state'));
+        if (['auth', 'pinChange'].includes(error.code)) applyState(await bridge('state'));
       }
     }
     resume();
@@ -710,7 +702,7 @@ function Workspace({ themeMode, onThemeChange }) {
             </Text>
           </View>
         ) : state.expired || !state.companies.length ? (
-          <Login run={run} busy={busy} hasKey={!!state.hasKey} />
+          <Login run={run} busy={busy} pinChange={!!state.pinChange} />
         ) : !signed ? (
           <View style={styles.companyList}>
             <Text

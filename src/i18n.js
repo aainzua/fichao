@@ -8,7 +8,6 @@ const es = {
   loginSubtitle: 'Control horario rápido, ligero y privado',
   nif: 'NIF',
   pin: 'PIN',
-  key: 'Clave de integración',
   choose: 'Elige tu empresa',
   in: 'Entrada',
   out: 'Salida',
@@ -65,6 +64,10 @@ const es = {
   batteryPermission:
     'Quita la restricción de batería de Fichao para activar las alertas y los autofichajes.',
   auth: 'Comprueba tus credenciales de acceso.',
+  pinChange:
+    'Tu PIN es de un solo uso. Cámbialo en la web de TiqApp y vuelve a acceder con el nuevo.',
+  pinChangePaused:
+    'Hasta entonces no habrá alertas ni autofichajes. Tus horarios se conservan.',
   network: 'Sin conexión. Revisa los intentos pendientes antes de enviarlos.',
   service: 'El servicio no pudo completar la operación.',
   rejected: 'El servicio ha rechazado el envío.',

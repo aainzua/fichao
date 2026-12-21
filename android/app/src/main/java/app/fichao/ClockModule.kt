@@ -98,6 +98,12 @@ class ClockModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
                     "punch" -> e.manual(args.getString("action"), requestedAt)
                     "send" -> e.sendFirst()
                     "discard" -> {
+                        // Earlier versions kept the retry in "next".
+                        for (slot in listOf("retry", "next")) {
+                            val attempt = e.data.optJSONObject(slot)?.optJSONObject("punch")
+                            if (attempt?.optString("time") == args.getString("time"))
+                                e.data.remove(slot)
+                        }
                         e.data.put(
                             "queue",
                             JSONArray(
@@ -161,8 +167,10 @@ class ClockModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
                         is IllegalArgumentException, is java.time.DateTimeException -> "invalid"
                         else -> "service"
                     }
-                if (code == "auth" && command != "login")
-                    runCatching { Attendance(ctx).authFailed() }
+                if (command != "login")
+                    runCatching {
+                        Attendance(ctx).apply { if (endsSession(code)) authFailed(code) }
+                    }
                 promise.reject(code, code)
             }
         }

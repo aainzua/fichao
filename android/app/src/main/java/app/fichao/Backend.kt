@@ -5,9 +5,11 @@ import java.net.URL
 import java.net.URLEncoder
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
+import org.json.JSONException
 import org.json.JSONObject
 
-data class Account(val nif: String, val pin: String, val key: String)
+data class Account(val nif: String, val pin: String)
 
 data class Employer(val id: String, val name: String)
 
@@ -23,6 +25,9 @@ interface Backend {
     fun punch(account: Account, company: String, punch: Punch)
 
     fun correct(account: Account, company: String, original: Punch, proposed: String)
+
+    /** Drops anything kept in memory about the account. */
+    fun forget() {}
 }
 
 class Problem(val code: String) : Exception(code)
@@ -32,41 +37,94 @@ object TiqApp : Backend {
 
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
 
-    private fun request(a: Account, op: String, fields: Map<String, String> = emptyMap()): String {
-        val form =
-            (mapOf("op" to op, "apikey" to a.key, "nif" to a.nif, "pin" to a.pin) + fields)
-                .entries
-                .joinToString("&") { encode(it.key) + "=" + encode(it.value) }
-        val login = op == "VALIDARNIF"
-        val conn =
-            URL(if (login) "$endpoint?$form" else endpoint).openConnection() as HttpURLConnection
+    // The token lasts five minutes, so it stays in memory and is never stored.
+    private var token: Pair<Account, String>? = null
+
+    override fun forget() {
+        token = null
+    }
+
+    private class Reply(val status: Int, val body: String, val token: String?, val mustChangePin: Boolean)
+
+    private fun post(fields: Map<String, String>, header: Pair<String, String>): Reply {
+        val form = fields.entries.joinToString("&") { encode(it.key) + "=" + encode(it.value) }
+        val conn = URL(endpoint).openConnection() as HttpURLConnection
         try {
             conn.instanceFollowRedirects = false
             conn.connectTimeout = 8000
             conn.readTimeout = 10000
-            if (!login) {
-                conn.requestMethod = "POST"
-                conn.doOutput = true
-                conn.setRequestProperty(
-                    "Content-Type",
-                    "application/x-www-form-urlencoded; charset=UTF-8",
-                )
-                conn.outputStream.use { it.write(form.toByteArray()) }
-            }
-            if (conn.responseCode in listOf(401, 403)) throw Problem("auth")
-            if (conn.responseCode !in 200..299) throw Problem("service")
-            return conn.inputStream.bufferedReader().use {
-                it.readText().trim().removePrefix("\uFEFF")
-            }
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.setRequestProperty(
+                "Content-Type",
+                "application/x-www-form-urlencoded; charset=UTF-8",
+            )
+            conn.setRequestProperty(header.first, header.second)
+            conn.outputStream.use { it.write(form.toByteArray()) }
+            val status = conn.responseCode
+            val body =
+                if (status in 200..299)
+                    conn.inputStream.bufferedReader().use { it.readText() }.trim().removePrefix("\uFEFF")
+                else ""
+            return Reply(
+                status,
+                body,
+                conn.getHeaderField("X-Tiq-Token")?.takeIf(String::isNotBlank),
+                conn.getHeaderField("X-Tiq-Debe-Cambiar").equals("true", ignoreCase = true),
+            )
         } finally {
             conn.disconnect()
         }
     }
 
+    // Only rejected credentials may report "auth": it ends the session and cancels the alarms.
+    private fun checked(reply: Reply): Reply {
+        if (reply.status == 403) throw Problem("rejected")
+        if (reply.status !in 200..299) throw Problem("service")
+        return reply
+    }
+
+    private fun login(a: Account): Reply {
+        token = null
+        val reply =
+            post(
+                mapOf("op" to "VALIDARNIF", "nif" to a.nif.uppercase(Locale.ROOT), "pin" to a.pin),
+                "X-Tiq-Device" to "1",
+            )
+        if (reply.status == 401) throw Problem("auth")
+        checked(reply)
+        if (reply.mustChangePin) throw Problem("pinChange")
+        token = a to (reply.token ?: throw Problem("service"))
+        return reply
+    }
+
+    private fun request(a: Account, op: String, fields: Map<String, String>): String {
+        fun send(): Reply {
+            val current = token?.takeIf { it.first == a } ?: run { login(a); token!! }
+            return post(
+                mapOf("op" to op, "nif" to a.nif.uppercase(Locale.ROOT)) + fields,
+                "Authorization" to "Bearer " + current.second,
+            )
+        }
+        var reply = send()
+        if (reply.status == 401) {
+            // An expired token is refused before the operation runs, so repeating it is safe.
+            token = null
+            reply = send()
+            if (reply.status == 401) token = null
+        }
+        return checked(reply).body
+    }
+
+    private fun json(body: String) =
+        try {
+            JSONObject(body)
+        } catch (ex: JSONException) {
+            throw Problem("service")
+        }
+
     override fun employers(account: Account): List<Employer> {
-        val list =
-            JSONObject(request(account, "VALIDARNIF")).optJSONArray("Empresas")
-                ?: throw Problem("auth")
+        val list = json(login(account).body).optJSONArray("Empresas") ?: throw Problem("service")
         return (0 until list.length())
             .map {
                 val row = list.getJSONObject(it)
@@ -75,7 +133,7 @@ object TiqApp : Backend {
                     row.optString("RAZON").ifBlank { row.getString("CIF") },
                 )
             }
-            .ifEmpty { throw Problem("auth") }
+            .ifEmpty { throw Problem("service") }
     }
 
     private val formats =
@@ -118,8 +176,8 @@ object TiqApp : Backend {
             "MarcaTiempo" to p.time,
         )
 
-    private fun ok(result: String) {
-        if (result.trim('"') != "OK") throw Problem("rejected")
+    private fun ok(result: String, vararg accepted: String = arrayOf("OK")) {
+        if (result.trim('"') !in accepted) throw Problem("rejected")
     }
 
     override fun punch(account: Account, company: String, punch: Punch) {
@@ -136,7 +194,9 @@ object TiqApp : Backend {
                         "Motivo" to "",
                         "PictureJPG_Base64" to "",
                     ),
-            )
+            ),
+            "OK",
+            "OK_CLOSE", // Also recorded; it asks a shared terminal to end the session.
         )
     }
 

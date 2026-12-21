@@ -35,9 +35,8 @@ class Attendance(val context: Context) {
     val now
         get() = ZonedDateTime.now(zone)
 
-    private val account
-        get() =
-            Account(session.getString("nif"), session.getString("pin"), session.getString("key"))
+    val account
+        get() = Account(session.getString("nif"), session.getString("pin"))
 
     fun save() {
         if (company.isNotEmpty()) vault.write(scope, data)
@@ -45,8 +44,12 @@ class Attendance(val context: Context) {
 
     fun saveSession() = vault.write("session", session)
 
-    fun authFailed() {
-        session.put("expired", true)
+    // Both need the login screen again; the schedule is kept and resumes after signing in.
+    fun endsSession(code: String) = code == "auth" || code == "pinChange"
+
+    fun authFailed(code: String) {
+        backend.forget()
+        session.put("expired", true).put("pinChange", code == "pinChange")
         saveSession()
         Alarms.cancel(context)
     }
@@ -56,6 +59,7 @@ class Attendance(val context: Context) {
             .put("companies", session.optJSONArray("companies") ?: JSONArray())
             .put("company", company)
             .put("expired", session.optBoolean("expired"))
+            .put("pinChange", session.optBoolean("pinChange"))
             .put("data", data)
             .put("zone", zone.id)
             .put("permissions", permissions())
@@ -63,7 +67,6 @@ class Attendance(val context: Context) {
             .put("exact", Alarms.exact(context))
             .put("today", now.toLocalDate().toString())
             .put("version", BuildConfig.VERSION_NAME)
-            .put("hasKey", BuildConfig.API_KEY.isNotEmpty() || BuildConfig.DEMO)
             .put(
                 "theme",
                 context
@@ -72,21 +75,20 @@ class Attendance(val context: Context) {
             )
 
     fun login(input: JSONObject) {
-        val key =
-            input.optString("key").trim().ifEmpty {
-                BuildConfig.API_KEY.ifEmpty { if (BuildConfig.DEMO) "demo" else "" }
-            }
-        require(key.isNotEmpty())
-        val a = Account(input.getString("nif").trim(), input.getString("pin"), key)
+        // The local data is stored under the NIF as it was first typed.
+        val typed = input.getString("nif").trim()
+        val nif = session.optString("nif").takeIf { it.equals(typed, ignoreCase = true) } ?: typed
+        val a = Account(nif, input.getString("pin"))
         val companies = backend.employers(a)
         val current = if (session.optString("nif") == a.nif) company else ""
         val chosen = companies.firstOrNull { it.id == current } ?: companies.singleOrNull()
         Alarms.cancel(context)
+        session.remove("key") // Stored by versions that used an integration key.
         session
             .put("nif", a.nif)
             .put("pin", a.pin)
-            .put("key", a.key)
             .put("expired", false)
+            .put("pinChange", false)
             .put(
                 "companies",
                 JSONArray(companies.map { JSONObject().put("id", it.id).put("name", it.name) }),
@@ -100,6 +102,7 @@ class Attendance(val context: Context) {
         Alarms.cancel(context)
         data.remove("tap")
         data.remove("next")
+        data.remove("retry")
         data.put("enabled", false)
         save()
         session.put("company", id)
@@ -107,6 +110,7 @@ class Attendance(val context: Context) {
         Attendance(context).apply {
             data.put("enabled", false)
             data.remove("next")
+            data.remove("retry")
             save()
         }
     }
@@ -114,9 +118,11 @@ class Attendance(val context: Context) {
     fun logout() {
         data.put("enabled", false)
         data.remove("next")
+        data.remove("retry")
         data.remove("tap")
         save()
         Alarms.cancel(context)
+        backend.forget()
         vault.write("session", JSONObject())
     }
 
@@ -170,9 +176,13 @@ class Attendance(val context: Context) {
         val queued = data.rows("queue")
         data.put("queue", JSONArray(queued + p.json()))
         save()
-        val next = data.optJSONObject("next")
-        if (next?.optString("action") == p.action && next.optString("date") == p.time.take(10))
-            Alarms.skip(this)
+        fun covers(event: JSONObject?) =
+            event?.optString("action") == p.action && event.optString("date") == p.time.take(10)
+        if (covers(data.optJSONObject("retry"))) {
+            data.remove("retry")
+            save()
+            Alarms.plan(this)
+        } else if (covers(data.optJSONObject("next"))) Alarms.skip(this)
         if (queued.isEmpty()) sendFirst()
     }
 
@@ -258,6 +268,7 @@ class Attendance(val context: Context) {
         if (input.has("notifyEnabled")) data.put("notifyConfigured", true)
         data.put("notifyEnabled", notify).put("autoEnabled", auto).put("enabled", notify || auto)
         data.remove("next")
+        data.remove("retry")
         data.remove("tap")
         save()
         Alarms.cancel(context)

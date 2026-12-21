@@ -41,8 +41,9 @@ object Alarms {
     private fun finish(e: Attendance, n: JSONObject) {
         val done = e.data.optJSONArray("done") ?: JSONArray()
         val keys = (0 until done.length()).map { done.getString(it) }.takeLast(96)
-        e.data.put("done", JSONArray(keys + n.getString("id")))
-        e.data.remove("next")
+        val id = n.getString("id")
+        e.data.put("done", JSONArray(keys - id + id))
+        if (e.data.optJSONObject("next")?.optString("id") == id) e.data.remove("next")
         e.save()
     }
 
@@ -54,7 +55,8 @@ object Alarms {
         else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pending(e.context))
     }
 
-    fun plan(e: Attendance) {
+    /** After an event, [since] keeps the rules that came due while it was being processed. */
+    fun plan(e: Attendance, since: Long = System.currentTimeMillis()) {
         alarm(e.context).cancel(pending(e.context))
         if (
             e.company.isEmpty() ||
@@ -63,14 +65,19 @@ object Alarms {
                 !e.permitted()
         )
             return
-        e.data.optJSONObject("next")?.let {
-            schedule(e, it)
-            return
-        }
+        if (!e.data.has("next"))
+            pick(e, since)?.let {
+                e.data.put("next", it)
+                e.save()
+            }
+        due(e)?.let { schedule(e, it) }
+    }
+
+    private fun pick(e: Attendance, since: Long): JSONObject? {
         val notifyEnabled = e.modeEnabled("notify")
         val autoEnabled = e.modeEnabled("auto")
         val rules = e.data.rows("rules")
-        val today = e.now.toLocalDate()
+        val today = Instant.ofEpochMilli(since).atZone(e.zone).toLocalDate()
         val start =
             maxOf(
                 today,
@@ -106,23 +113,22 @@ object Alarms {
                 if (id in consumed) continue
                 val auto = rule.getString("mode") == "auto"
                 val window = if (auto) WINDOW_SECONDS * 1000 else 0L
-                if (nominal + window < now) continue
+                if (nominal + window < since) continue
                 val fire =
-                    if (auto) Random.nextLong(maxOf(now, nominal - window), nominal + window + 1)
-                    else nominal
-                val n =
-                    JSONObject(rule.toString())
-                        .put("id", id)
-                        .put("when", fire)
-                        .put("start", nominal - window)
-                        .put("end", nominal + window)
-                        .put("date", date.toString())
-                e.data.put("next", n)
-                e.save()
-                schedule(e, n)
-                return
+                    if (auto) {
+                        val from = nominal - window
+                        val to = nominal + window
+                        Random.nextLong(if (to < now) from else maxOf(now, from), to + 1)
+                    } else nominal
+                return JSONObject(rule.toString())
+                    .put("id", id)
+                    .put("when", fire)
+                    .put("start", nominal - window)
+                    .put("end", nominal + window)
+                    .put("date", date.toString())
             }
         }
+        return null
     }
 
     private fun notify(e: Attendance, message: String, action: JSONObject? = null) {
@@ -192,24 +198,37 @@ object Alarms {
                 val offset = Random.nextLong(-WINDOW_SECONDS, WINDOW_SECONDS + 1)
                 e.scheduledPunch(tap.getString("action"), date.atTime(time).plusSeconds(offset))
             } catch (ex: Exception) {
-                if (ex is Problem && ex.code == "auth") e.authFailed()
+                if (ex is Problem && e.endsSession(ex.code)) e.authFailed(ex.code)
             }
             notify(e, c.getString(R.string.review_status))
             return
         }
         if (!e.data.optBoolean("enabled")) return
-        val n = e.data.optJSONObject("next")
+        val n = due(e)
         if (n == null || n.getLong("when") > System.currentTimeMillis() + 500) {
             plan(e)
             return
         }
+        val auto = n.getString("mode") == "auto"
+        // Retries move "when", so the time drawn inside the window is kept apart.
+        if (!n.has("planned"))
+            n.put("planned", n.getLong("when").coerceIn(n.getLong("start"), n.getLong("end")))
+        val limit = n.getLong("end") + GRACE
+        val inTime = System.currentTimeMillis() <= limit
+        // Android may stop the process while the service answers, so the retry is stored first.
+        if (auto) {
+            putRetry(e, n, limit)
+            schedule(e, e.data.getJSONObject("retry"))
+        }
         finish(e, n)
-        plan(e)
+        val since = minOf(System.currentTimeMillis(), n.getLong("start"))
+        plan(e, since)
         val action = n.getString("action")
         val label = c.getString(if (action == "in") R.string.entry else R.string.exit_work)
+        var keepRetry = false
         try {
-            if (System.currentTimeMillis() > n.getLong("end") + GRACE) throw Problem("missed")
-            if (n.getString("mode") == "notify") {
+            if (!auto) {
+                if (!inTime) throw Problem("missed")
                 if (action == e.expected()) {
                     val tap =
                         JSONObject(n.toString())
@@ -219,13 +238,17 @@ object Alarms {
                     notify(e, c.getString(R.string.reminder, label, tap.getString("at")), tap)
                 }
             } else {
-                e.refresh()
                 val attempt = n.optJSONObject("punch")?.punch()
-                if (attempt != null && e.data.rows("history").any { it.punch() == attempt }) {
+                if (!inTime && attempt == null) throw Problem("missed")
+                fun recorded() =
+                    e.data.rows("history").any { it.punch() == attempt }
+                if (!recorded()) e.refresh()
+                if (attempt != null && recorded()) {
                     // An earlier try reached the service although its answer was lost.
                     notify(e, c.getString(R.string.confirmed, label, attempt.time.substring(11, 16)))
                     return
                 }
+                if (System.currentTimeMillis() > limit) throw Problem("missed")
                 val queue = e.data.rows("queue")
                 val resend = attempt != null && queue.singleOrNull()?.punch() == attempt
                 if (!resend && queue.isNotEmpty()) throw Problem("conflict")
@@ -235,46 +258,60 @@ object Alarms {
                             ?: Punch(
                                 // A delayed alarm records the time planned inside the window.
                                 (if (System.currentTimeMillis() <= n.getLong("end")) e.now
-                                    else Instant.ofEpochMilli(n.getLong("when")).atZone(e.zone))
+                                    else Instant.ofEpochMilli(n.getLong("planned")).atZone(e.zone))
                                     .format(stamp),
                                 action,
                             )
                     n.put("punch", p.json())
                     // Persist the attempt before sending so a lost response can be reconciled.
                     e.data.put("queue", JSONArray(listOf(p.json())))
+                    putRetry(e, n, limit)
                     e.save()
-                    e.backend.punch(
-                        Account(
-                            e.session.getString("nif"),
-                            e.session.getString("pin"),
-                            e.session.getString("key"),
-                        ),
-                        e.company,
-                        p,
-                    )
+                    e.backend.punch(e.account, e.company, p)
                     e.data
                         .put("queue", JSONArray())
                         .put("history", JSONArray(e.data.rows("history") + p.json()))
+                        .remove("retry")
                     e.save()
                     notify(e, c.getString(R.string.confirmed, label, p.time.substring(11, 16)))
                 }
             }
         } catch (ex: Exception) {
-            if (ex is Problem && ex.code == "auth") e.authFailed()
             // Connectivity drops (e.g. right after Doze) are retried until the grace period ends.
             val transient = ex is java.io.IOException || (ex is Problem && ex.code == "service")
-            val retry = System.currentTimeMillis() + RETRY
-            if (transient && n.getString("mode") == "auto" && retry <= n.getLong("end") + GRACE) {
-                e.data.put("next", JSONObject(n.toString()).put("when", retry))
+            if (transient && auto && System.currentTimeMillis() < limit) {
+                keepRetry = true
+                putRetry(e, n, limit)
                 e.save()
             } else {
                 e.data.put("missed", JSONObject(n.toString()))
+                if (auto) e.data.remove("retry")
                 e.save()
+                if (ex is Problem && e.endsSession(ex.code)) e.authFailed(ex.code)
                 notify(e, c.getString(R.string.missed, label, n.getString("at")))
             }
         } finally {
-            plan(e)
+            if (auto && !keepRetry && e.data.has("retry")) {
+                e.data.remove("retry")
+                e.save()
+            }
+            plan(e, since)
         }
+    }
+
+    private fun putRetry(e: Attendance, n: JSONObject, limit: Long) {
+        // The last one falls just after the limit and only reconciles or reports the punch.
+        val now = System.currentTimeMillis()
+        val time = if (now > limit) now + RETRY else minOf(now + RETRY, limit + 1)
+        e.data.put("retry", JSONObject(n.toString()).put("when", time))
+    }
+
+    // An automatic punch waits for the pending retry so that they are sent in order.
+    private fun due(e: Attendance): JSONObject? {
+        val next = e.data.optJSONObject("next")
+        val retry = e.data.optJSONObject("retry") ?: return next
+        if (next == null || next.optString("mode") == "auto") return retry
+        return if (next.getLong("when") <= retry.getLong("when")) next else retry
     }
 }
 

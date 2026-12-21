@@ -4,9 +4,9 @@ Aplicación Android en React Native con Material 3. Permite fichar desde la pant
 
 ## Instalar y entrar
 
-La compilación `Fichao.apk` usa TiqApp. Introduce el NIF, el PIN y la clave de integración facilitada por quien administra el servicio. Si la cuenta tiene varias empresas, elige una. La sesión y los datos de cada cuenta y empresa se guardan en el dispositivo con AES-GCM y una clave de Android Keystore.
+La compilación `Fichao.apk` usa TiqApp. Introduce el NIF y el PIN de TiqApp. Si el PIN es de un solo uso, cámbialo antes en la web de TiqApp. Si TiqApp lo restablece con la sesión iniciada, Fichao pide acceder de nuevo, detiene la programación y conserva los horarios. Si la cuenta tiene varias empresas, elige una. La sesión y los datos de cada cuenta y empresa se guardan en el dispositivo con AES-GCM y una clave de Android Keystore.
 
-`Fichao-demo.apk` usa un registro local independiente. Introduce cualquier valor ficticio en los tres campos. Puedes instalar ambas aplicaciones en el mismo teléfono. Para probar la cola, activa el modo avión con la conexión Wi-Fi desactivada, ficha entrada y salida, recupera la conexión y pulsa **Enviar** en orden.
+`Fichao-demo.apk` usa un registro local independiente. Introduce cualquier valor ficticio en los dos campos. Puedes instalar ambas aplicaciones en el mismo teléfono. Para probar la cola, activa el modo avión con la conexión Wi-Fi desactivada, ficha entrada y salida, recupera la conexión y pulsa **Enviar** en orden.
 
 ## Jornada y calendario
 
@@ -16,7 +16,7 @@ La compilación `Fichao.apk` usa TiqApp. Introduce el NIF, el PIN y la clave de 
 
 Cada regla puede avisar, autofichar o permanecer desactivada. El autofichaje y el botón del aviso eligen una hora al azar entre 150 segundos antes y 150 segundos después de la prevista. El aviso se programa a la hora configurada y el momento de la pulsación no influye en la hora registrada.
 
-El trabajo se ejecuta en Android con una alarma, sin mantener React Native activo. Una oportunidad vencida aparece en Jornada para su revisión. En Android 12 o superior, **Permitir alarmas exactas** abre el ajuste del sistema. Con el permiso desactivado se emplean alarmas inexactas y puede vencer la ventana.
+El trabajo se ejecuta en Android con una alarma, sin mantener React Native activo. Una oportunidad vencida aparece en Jornada para su revisión. En Android 12 o superior, **Permitir alarmas exactas** abre el ajuste del sistema. Las alertas y los autofichajes no se programan hasta conceder ese permiso, el de notificaciones y la exclusión de las restricciones de batería.
 
 ## Compilar
 
@@ -39,7 +39,6 @@ Desde **Ajustes → Actualizaciones**, la app comprueba bajo demanda la última 
 
 El workflow `.github/workflows/release.yml` compila y publica automáticamente `Fichao.apk`, `Fichao-demo.apk` y `SHA256SUMS.txt` al subir un tag `v*.*.*` (por ejemplo, `git tag v1.0.0 && git push origin v1.0.0`). Para que Android permita actualizar sin desinstalar, guarda tu keystore en los secretos del repositorio:
 
-- `FICHAO_API_KEY`: clave de integración del backend (si se define en compilación, el login solo pide NIF y PIN).
 - `FICHAO_KEYSTORE_BASE64`: contenido del archivo `.keystore` codificado en Base64.
 - `FICHAO_STORE_PASSWORD`, `FICHAO_KEY_ALIAS` y `FICHAO_KEY_PASSWORD`.
 
@@ -51,12 +50,12 @@ Implementa la interfaz `Backend` de `android/app/src/main/java/app/fichao/Backen
 
 | Operación | Contrato del adaptador | Implementación TiqApp |
 | --- | --- | --- |
-| `employers` | Validar la cuenta y devolver empresas con ID estable y nombre | GET `VALIDARNIF` |
+| `employers` | Validar la cuenta y devolver empresas con ID estable y nombre | POST `VALIDARNIF` con la cabecera `X-Tiq-Device: 1` |
 | `history` | Devolver las marcas de la empresa por orden cronológico | POST `REGISTRO`, `tipo=ANO` |
 | `punch` | Registrar una entrada o salida y comprobar la confirmación | POST `FICHAR` |
 | `correct` | Solicitar la corrección de la marca original | POST `INCIDENCIA` |
 
-Las cuatro operaciones usan `https://www.tiqapp.es/app/tiqapp.aspx`. Las marcas del dominio tienen las acciones `in` y `out` y una fecha y hora del centro con formato `yyyy-MM-dd HH:mm:ss`. Las operaciones de red se ejecutan en el trabajador nativo. Una excepción mantiene el intento pendiente donde corresponde.
+Las cuatro operaciones usan `https://www.tiqapp.es/app/tiqapp.aspx`. `VALIDARNIF` devuelve en la cabecera `X-Tiq-Token` un token de cinco minutos que las demás envían como `Authorization: Bearer`. El adaptador lo guarda solo en memoria y, si el servicio responde 401, valida de nuevo la cuenta y repite la operación una vez. Las marcas del dominio tienen las acciones `in` y `out` y una fecha y hora del centro con formato `yyyy-MM-dd HH:mm:ss`. Las operaciones de red se ejecutan en el trabajador nativo. Una excepción mantiene el intento pendiente donde corresponde.
 
 La consulta anual observada carece de parámetros para solicitar otro año. Fichao conserva el histórico ya obtenido al cambiar de año. El contrato de correcciones confirma su recepción. La aplicación comprueba el resultado consultando de nuevo el histórico. La aceptación de fichajes enviados a posteriori y los requisitos de ubicación o fotografía dependen del servicio y deben verificarse con una cuenta de prueba de la instalación.
 
